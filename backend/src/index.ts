@@ -62,7 +62,8 @@ async function serveObject(env: Env, key: string, immutable = true) {
 
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
-  const origin = url.origin;
+  // Public address used in links (calls, photos, Telegram): openportal.store once live, else the request's own origin.
+  const origin = env.PUBLIC_URL || url.origin;
   const path = url.pathname;
   const m = req.method;
   await refreshSettings(env); // D1 overrides (cached 15 s per isolate)

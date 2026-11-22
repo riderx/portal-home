@@ -14,6 +14,7 @@ export interface Env {
   WAKE_WORD: string;
   GOOGLE_ALBUM_URLS: string;
   BRIDGE_URL?: string;
+  PUBLIC_URL?: string;
 
   // secrets
   ANTHROPIC_API_KEY: string;

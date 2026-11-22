@@ -6,6 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "workers_dev": true,
+  // Public domain (registered 2026-11-22). workers.dev stays on as a fallback for devices already provisioned.
+  "routes": [{ "pattern": "openportal.store", "custom_domain": true }],
   "triggers": { "crons": ["*/30 * * * *"] },
   "ai": { "binding": "AI" },
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "portal-hub-photos" }],
@@ -20,7 +22,9 @@
     "LON": "0",
     "TIMEZONE": "Europe/Paris",
     "WAKE_WORD": "",
-    "GOOGLE_ALBUM_URLS": ""
+    "GOOGLE_ALBUM_URLS": "",
+    // Set to "https://openportal.store" once the domain resolves (links sent to the family use it).
+    "PUBLIC_URL": ""
   }
   // Secrets (wrangler secret put …): ANTHROPIC_API_KEY, DEVICE_TOKEN, FAMILY_PASSCODE, SIGNING_KEY,
   // TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, optional TURN_KEY_ID + TURN_API_TOKEN
