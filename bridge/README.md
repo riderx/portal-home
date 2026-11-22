@@ -205,7 +205,7 @@ uv run python tools/fake_portal.py --token devtoken call tg_1 --duration 10   # 
 
 ```bash
 uv sync                    # Python 3.12–3.14
-uv run pytest              # 75 tests, ~5 s, no network or Telegram needed
+uv run pytest              # 76 tests, ~5 s, no network or Telegram needed
 uv run python -m bridge.main --check-config
 ```
 

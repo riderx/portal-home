@@ -64,6 +64,11 @@ def test_pcm_chunker_bounded():
     assert c.dropped > 0 and len(c) == 0
 
 
+def test_fps_limiter_zero_means_unlimited():
+    lim = FpsLimiter(0)
+    assert all(lim.allow(1.0) for _ in range(10))
+
+
 def test_fps_limiter():
     lim = FpsLimiter(10)
     t = 100.0
@@ -101,13 +106,13 @@ async def test_audio_track_never_grows():
 
 
 async def test_video_track_latest_frame_and_pts():
-    tr = TelegramVideoTrack(max_fps=1000)
+    tr = TelegramVideoTrack(max_fps=0)  # 0 = no fps limit, so back-to-back pushes are kept
     tr.push(_i420(320, 240, y=10), 320, 240)
     tr.push(_i420(1920, 1080, y=20), 1920, 1080)
-    f = await tr.recv()
+    f = await asyncio.wait_for(tr.recv(), 5)
     assert (f.width, f.height) == (1280, 720)  # newest frame, downscaled
     tr.push(_i420(320, 240), 320, 240)
-    g = await tr.recv()
+    g = await asyncio.wait_for(tr.recv(), 5)
     assert g.pts > f.pts
     tr.stop()
     with pytest.raises(MediaStreamError):
