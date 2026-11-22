@@ -1951,3 +1951,34 @@ img {
   color: var(--text-dim);
   padding: 0 var(--pad) var(--pad);
 }
+
+/* Portrait Portal (800×1280): stack the card above the reply instead of two cramped columns. */
+@media (orientation: portrait) {
+  .assistant.has-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+  .assistant.has-card .assistant-top {
+    grid-column: 1;
+    grid-row: 1;
+    padding: var(--pad) var(--pad) calc(var(--pad) * 0.5);
+  }
+  .assistant.has-card .assistant-card {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 0 var(--pad);
+  }
+  .assistant.has-card .assistant-body {
+    grid-column: 1;
+    grid-row: 3;
+    padding-top: calc(var(--pad) * 0.6);
+    margin-bottom: calc(var(--tap) + var(--pad) * 1.5);
+  }
+  .assistant.has-card .assistant-actions {
+    left: 0;
+    width: auto;
+  }
+  .system-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
