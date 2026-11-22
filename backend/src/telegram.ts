@@ -53,6 +53,15 @@ export async function setupBot(env: Env) {
       description: `Le Portal de ${name}. Envoyez des photos et des messages : ils s'affichent chez lui. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
     }),
     api(env, "setMyShortDescription", { short_description: `Photos, messages et alertes du Portal de ${name}` }),
+    ...(env.PUBLIC_URL && env.TELEGRAM_WEBHOOK_SECRET
+      ? [
+          api(env, "setWebhook", {
+            url: `${env.PUBLIC_URL}/telegram/${env.TELEGRAM_WEBHOOK_SECRET}`,
+            secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+            allowed_updates: ["message"],
+          }),
+        ]
+      : []),
   ]);
   return out.map((r) => r.status);
 }
