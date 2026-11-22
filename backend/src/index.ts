@@ -114,6 +114,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       const next = await patchSettings(env, patch);
       return json({ settings: next });
     }
+    if (m === "GET" && path === "/api/admin/alerts")
+      return json({ alerts: (await env.DB.prepare("SELECT id,level,text,created_at FROM alerts ORDER BY created_at DESC LIMIT 100").all()).results });
     if (m === "GET" && path === "/api/admin/memory")
       return json({ memory: (await env.DB.prepare("SELECT id,text,created_at FROM memory ORDER BY created_at").all()).results });
     if (m === "DELETE" && (p = path.match(/^\/api\/admin\/memory\/([\w-]+)$/))) {

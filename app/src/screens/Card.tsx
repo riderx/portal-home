@@ -2,7 +2,7 @@
 // Weather cards fetch their own data (Open-Meteo, no key) for where the Portal is.
 import { type ReactElement, useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
-import { locale, useT } from "../lib/i18n";
+import { locale } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { kindOf } from "../lib/weather";
 import type { Card } from "../types";
@@ -68,14 +68,13 @@ const icon = (code: number, night = false) => {
 };
 
 function WeatherWeek({ days }: { days: Day[] }) {
-  const T = useT();
   const lo = Math.min(...days.map((d) => d.min));
   const hi = Math.max(...days.map((d) => d.max));
   return (
     <div className="card-week">
       {days.map((d, i) => {
         const date = new Date(d.date + "T12:00:00");
-        const name = i === 0 ? T.today : date.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
+        const name = i === 0 ? (locale().startsWith("fr") ? "Auj." : "Today") : date.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
         const top = ((hi - d.max) / Math.max(1, hi - lo)) * 100;
         const h = ((d.max - d.min) / Math.max(1, hi - lo)) * 100;
         return (
@@ -170,7 +169,9 @@ export function CardView({ card }: { card: Card }) {
       );
       break;
   }
-  const subtitle = card.subtitle || ((card.kind === "weather_week" || card.kind === "weather_today") && city ? city : null);
+  // Never repeat the city: only add it when the title does not already say it.
+  const isWeather = card.kind === "weather_week" || card.kind === "weather_today";
+  const subtitle = card.subtitle || (isWeather && city && !card.title.toLowerCase().includes(city.toLowerCase()) ? city : null);
   return (
     <section className={`card card-${card.kind}`} aria-live="polite">
       <h2 className="card-title">{card.title}</h2>

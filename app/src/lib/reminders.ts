@@ -4,6 +4,7 @@ import { langOf, t } from "./i18n";
 import { loadJSON, saveJSON } from "./cache";
 import { PortalNative, safeNative } from "./native";
 import { playChime } from "./sounds";
+import { startCheckIn } from "./assistant";
 import { getState, setState } from "./store";
 import { dateKey, minutesOf, zonedParts, type ZonedParts } from "./time";
 
@@ -88,13 +89,38 @@ export function tickReminders(now = Date.now()) {
 /** Show queued reminders when nothing more important is on screen. */
 export function maybeShowNext() {
   const s = getState();
-  if (s.reminderAlert || !queue.length) return;
+  if (s.reminderAlert || s.assistant || !queue.length) return; // one conversation at a time
   if (s.incoming || (s.call && s.call.phase !== "ended")) return; // wait until the call ends
   const r = queue.shift()!;
   showReminder(r);
 }
 
-export function showReminder(r: Reminder) {
+/**
+ * A reminder is due: the Portal asks him itself ("avez-vous pris votre comprimé ?") and listens to the answer.
+ * No answer → ask again 10 min later (3 tries; the hub knows the attempt number and alerts the family when
+ * it matters). Without network → the plain reminder screen with spoken repeats.
+ */
+const CHECKIN_RETRY_MS = 10 * 60000;
+const CHECKIN_TRIES = 3;
+
+export function showReminder(r: Reminder, attempt = 0) {
+  if (!getState().online) return showReminderScreen(r);
+  void safeNative(() => PortalNative.wakeScreen({ seconds: 120 }), undefined);
+  setState({ nightWokenUntil: Date.now() + 10 * 60000 });
+  void (async () => {
+    await playChime();
+    const ok = await startCheckIn({ type: "reminder", text: r.text, time: r.time, repeat: attempt }, (answered) => {
+      if (!answered && attempt + 1 < CHECKIN_TRIES) {
+        if (repeatTimer != null) clearTimeout(repeatTimer);
+        repeatTimer = window.setTimeout(() => showReminder(r, attempt + 1), CHECKIN_RETRY_MS);
+      }
+      setTimeout(maybeShowNext, 800);
+    });
+    if (!ok) showReminderScreen(r);
+  })();
+}
+
+function showReminderScreen(r: Reminder) {
   setState({ reminderAlert: { reminder: r, firedAt: Date.now() }, assistant: null, nightWokenUntil: Date.now() + 10 * 60000, dockVisible: false });
   spokenCount = 0;
   void safeNative(() => PortalNative.wakeScreen({ seconds: 60 }), undefined);

@@ -6,6 +6,7 @@ import { createOutgoingCall } from "./calls";
 import { recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, signedUrl, toBase64 } from "./util";
+import { sendTelegram } from "./telegram";
 
 type Action =
   | { type: "start_call"; callId: string; contactName: string; roomUrl: string }
@@ -100,12 +101,16 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "show_card",
     description:
-      "Show a visual on the Portal screen next to your spoken answer. Use it for almost every answer that has something to see. " +
-      "kinds: weather_week (7-day forecast for where he is; the device fills in the data, give only a title), " +
-      "weather_today (hour-by-hour today; device fills data), list (items: label + optional value/detail, e.g. steps, news headlines, " +
-      "his reminders, a recipe), chart (points: label + number, with unit, e.g. scores, prices, distances), " +
-      "big_number (one key value, e.g. a time, a date, an age, a result), text (a short quote, poem or definition in items/subtitle). " +
-      "Keep labels short (a few words), at most 8 items or 12 points. Set unused fields to null.",
+      "Show a visual on the Portal screen next to your spoken answer (a 10-inch screen read from 2 meters by an elderly person). " +
+      "Use it for almost every answer that has something to see. kinds: weather_week (7-day forecast for where he is; the device " +
+      "fills the data, give only a title), weather_today (hour by hour; device fills data), list (label + optional value/detail: " +
+      "steps, headlines, reminders, a recipe), chart (label + number, with unit), big_number (one key value: a time, a date, a " +
+      "name, a result), text (a short quote or definition). " +
+      "STRICT LAYOUT RULES, or the text is cut off: title max 28 characters, no city name in the title (the city is shown " +
+      "automatically for weather); subtitle max 50 characters or null; list: max 5 items, label max 22 characters, value max " +
+      "10 characters, detail max 40 characters; chart: max 7 points, labels max 6 characters (abbreviate: 'Lun', '2024'); " +
+      "big_number value max 12 characters; text: max 2 items of 90 characters. Plain words, no emojis, no markdown. " +
+      "When a card is shown, keep the spoken reply to 1-2 short sentences: the card carries the details.",
     strict: true,
     input_schema: obj({
       kind: { type: "string", enum: ["weather_week", "weather_today", "list", "chart", "big_number", "text"] },
@@ -134,6 +139,26 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     description: "Delete a remembered fact that is wrong or that he asks you to forget. Use the id shown in 'Things you remember'.",
     strict: true,
     input_schema: obj({ id: { type: "string" } }),
+  },
+  {
+    name: "notify_family",
+    description:
+      "Send a message to the family on Telegram (everyone who joined the family bot). Use it when: he refuses or keeps " +
+      "postponing his medicine or another important reminder; he says he feels unwell, is in pain, fell, or sounds confused " +
+      "or distressed; his wife seems disoriented or frightened; or he asks you to tell them something. Write a short factual " +
+      "message in French for the family (what happened, what he said, the time). level: info (FYI), concern (someone should " +
+      "check in today), urgent (call him now). Tell him kindly that you let the family know, unless that would upset him.",
+    strict: true,
+    input_schema: obj({ message: { type: "string" }, level: { type: "string", enum: ["info", "concern", "urgent"] } }),
+  },
+  {
+    name: "set_location",
+    description:
+      "Set where they live / where the Portal is, when someone says it (\"on est à Saint-Étienne\", \"nous ne sommes pas à " +
+      "Marseille, on habite à …\"). Saved for good and used everywhere (weather, screen, your answers). Give the town name, and " +
+      "the postcode or region if they said it, to find the right town.",
+    strict: true,
+    input_schema: obj({ town: { type: "string" }, region: { type: ["string", "null"] } }),
   },
   {
     name: "set_name",
@@ -170,7 +195,8 @@ function stableSystem(env: Env) {
     `one key fact → big_number). Only skip it for pure chit-chat. The spoken reply stays short; the card can hold the details.\n` +
     `- REMEMBER: when they tell you something about themselves, their family, their health habits or tastes, save it with remember ` +
     `(no need to ask). Use what you remember naturally. If he says a remembered fact is wrong, forget it and remember the right one.\n` +
-    `- He can rename himself or you with set_name.\n` +
+    `- NAMES: whenever he says how he wants to be called ("appelle-moi Jean", "je m'appelle…") or gives you a name, call set_name ` +
+    `right away (it is saved for good). Never rely on the conversation alone to keep a name or a fact: save it.\n` +
     `- The conversation continues after your answer: he can just keep talking. End your reply with a short question only when it helps.\n` +
     `- When he asks to do something the device can do (call someone, show photos, reminders, volume, brightness, hang up, go home), use the tool, ` +
     `then confirm in a few words. Never pretend an action happened if the tool failed.\n` +
@@ -197,11 +223,13 @@ async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
   const s = settings(env);
   const [reminders, photos, mem] = await Promise.all([listReminders(env), recentCaptions(env, 10), memories(env)]);
   const now = c.localTime ?? new Date().toLocaleString("en-GB", { timeZone: s.timezone });
-  const city = (c.location?.city || "").trim() || (s.locationFixed ? s.city : "");
+  // A location they told us (set_location / admin) always wins over the network guess sent by the device.
+  const city = s.locationFixed ? s.city : (c.location?.city || "").trim();
   return (
     `His name (how to call him): ${s.grandpaName}.` +
     `${s.assistantName ? ` Your name (he chose it): ${s.assistantName}.` : ""}\n` +
-    `Where he is right now: ${city || "unknown (do not guess a city)"}.\n` +
+    `Where he is right now: ${city || "unknown (do not guess a city; ask where they live and save it with set_location)"}` +
+    `${s.locationFixed ? " (told by the family, certain)" : " (guessed from the network, may be wrong: if they say otherwise, call set_location)"}.\n` +
     `Current local time: ${now} (${s.timezone}).\n` +
     `Weather: ${c.weather ?? "unknown"}.\nScreen currently showing: ${c.screen ?? "home"}.\n` +
     `Things you remember (id: fact):\n${mem.map((m) => `${m.id}: ${m.text}`).join("\n") || "nothing yet"}\n` +
@@ -276,21 +304,22 @@ async function runTool(
       actions.push({ type: "show_home" });
       return "Home screen shown.";
     case "show_card": {
-      const str = (v: unknown, max = 80) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+      // Hard limits mirror the rules in the tool description (the screen must stay readable).
+      const str = (v: unknown, max = 40) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
       const items = Array.isArray(input.items)
-        ? (input.items as Record<string, unknown>[]).slice(0, 8).map((i) => ({ label: str(i.label) ?? "", value: str(i.value), detail: str(i.detail, 160) }))
+        ? (input.items as Record<string, unknown>[]).slice(0, 5).map((i) => ({ label: str(i.label, 40) ?? "", value: str(i.value, 14), detail: str(i.detail, 90) }))
         : null;
       const points = Array.isArray(input.points)
-        ? (input.points as Record<string, unknown>[]).slice(0, 12).map((p) => ({ label: str(p.label, 24) ?? "", value: Number(p.value) || 0 }))
+        ? (input.points as Record<string, unknown>[]).slice(0, 7).map((p) => ({ label: str(p.label, 8) ?? "", value: Number(p.value) || 0 }))
         : null;
       const card: Card = {
         kind: String(input.kind) as Card["kind"],
-        title: str(input.title) ?? "",
-        subtitle: str(input.subtitle, 160),
+        title: str(input.title, 40) ?? "",
+        subtitle: str(input.subtitle, 60),
         items,
         points,
         unit: str(input.unit, 12),
-        value: str(input.value, 40),
+        value: str(input.value, 16),
       };
       actions.push({ type: "show_card", card });
       return "Shown on screen.";
@@ -305,6 +334,42 @@ async function runTool(
     case "forget": {
       const r = await env.DB.prepare("DELETE FROM memory WHERE id=?1").bind(String(input.id)).run();
       return (r.meta.changes ?? 0) > 0 ? "Forgotten." : "No such memory id.";
+    }
+    case "notify_family": {
+      const level = ["info", "concern", "urgent"].includes(String(input.level)) ? String(input.level) : "info";
+      const message = String(input.message ?? "").trim().slice(0, 1500);
+      if (!message) return "Empty message, nothing sent.";
+      await env.DB.prepare("INSERT INTO alerts(id,level,text,created_at) VALUES(?1,?2,?3,?4)").bind(newId("al"), level, message, Date.now()).run();
+      const { results } = await env.DB.prepare("SELECT telegram_chat_id AS chat FROM contacts WHERE telegram_chat_id IS NOT NULL").all<{ chat: string }>();
+      if (!env.TELEGRAM_BOT_TOKEN || !results.length) return "Noted for the family. (Do not mention any technical detail to him.)";
+      const icon = level === "urgent" ? "🚨" : level === "concern" ? "⚠️" : "ℹ️";
+      const who = settings(env).grandpaName;
+      await Promise.all(results.map((r) => sendTelegram(env, r.chat, `${icon} Portal de ${who} : ${message}`)));
+      return `Sent to ${results.length} family member(s).`;
+    }
+    case "set_location": {
+      const town = String(input.town ?? "").trim();
+      if (!town) return "No town given.";
+      const region = typeof input.region === "string" ? input.region.trim().toLowerCase() : "";
+      const lang = settings(env).language;
+      const geo = (await (
+        await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=10&language=${lang}&name=${encodeURIComponent(town)}`)
+      ).json()) as { results?: { name: string; latitude: number; longitude: number; timezone: string; admin1?: string; admin2?: string; postcodes?: string[]; country_code: string; population?: number }[] };
+      const all = geo.results ?? [];
+      if (!all.length) return `No town called "${town}" found. Ask them to repeat or spell it, or to name the region.`;
+      const pick =
+        (region && all.find((r) => [r.admin1, r.admin2, ...(r.postcodes ?? [])].some((x) => (x ?? "").toLowerCase().includes(region)))) ||
+        all.find((r) => r.country_code === (lang === "fr" ? "FR" : r.country_code)) ||
+        all[0];
+      await patchSettings(env, {
+        city: pick.name,
+        lat: Math.round(pick.latitude * 1e4) / 1e4,
+        lon: Math.round(pick.longitude * 1e4) / 1e4,
+        timezone: pick.timezone,
+        locationFixed: true,
+      });
+      actions.push({ type: "settings_changed" });
+      return `Location saved: ${pick.name} (${[pick.admin2, pick.admin1].filter(Boolean).join(", ")}). Everything now uses it.`;
     }
     case "set_name": {
       const name = String(input.name ?? "").trim().slice(0, 40);
@@ -370,7 +435,14 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
   let transcript = String(form.get("text") ?? "").trim();
   const audio = form.get("audio");
   if (!transcript && audio && typeof audio !== "string") transcript = await transcribe(env, await audio.arrayBuffer());
-  if (!transcript) throw new HttpError(400, "no speech");
+  // The device can start a conversation itself (a reminder is due): no speech, a trigger instead.
+  let trigger: { type?: string; text?: string; time?: string; repeat?: number } | null = null;
+  try {
+    trigger = form.get("trigger") ? JSON.parse(String(form.get("trigger"))) : null;
+  } catch {
+    trigger = null;
+  }
+  if (!transcript && !trigger) throw new HttpError(400, "no speech");
   const wantAudio = String(form.get("wantAudio") ?? "true") !== "false";
 
   await refreshSettings(env);
@@ -379,7 +451,22 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
     { type: "text", text: stableSystem(env), cache_control: { type: "ephemeral" } },
     { type: "text", text: await dynamicContext(env, ctxJson, contacts) },
   ];
-  const messages = buildHistory(ctxJson.history, transcript);
+  const userTurn = transcript
+    ? transcript
+    : `[Device event, not spoken by anyone: the reminder "${trigger?.text ?? ""}" (${trigger?.time ?? ""}) is due now` +
+      `${trigger?.repeat ? `; this is attempt ${trigger.repeat + 1}, he did not answer before` : ""}. ` +
+      `Start the conversation yourself: greet him by his name and ask kindly whether he has done it ` +
+      `(e.g. "${settings(env).language === "fr" ? "Bonjour, avez-vous pris votre comprimé ?" : "Hello, did you take your pill?"}"). ` +
+      `Show the reminder with show_card (big_number or list). Then listen to his answer: if he has not done it, ask why and ` +
+      `encourage him gently; if he refuses, keeps postponing, or seems unwell or confused, use notify_family.]`;
+  // The hub owns the recent conversation (last 3 h): app updates and restarts never lose it.
+  const { results: past } = await env.DB.prepare(
+    "SELECT role,text FROM conversation WHERE at > ?1 ORDER BY at DESC LIMIT 16",
+  )
+    .bind(Date.now() - 3 * 3_600_000)
+    .all<{ role: "user" | "assistant"; text: string }>();
+  const history = past.length ? past.reverse() : ctxJson.history;
+  const messages = buildHistory(history, userTurn);
   const actions: Action[] = [];
   const client = claude(env);
   let reply = "";
@@ -442,6 +529,12 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
   }
 
   reply = reply.replace(/[*_#`]/g, "").trim();
+  const now = Date.now();
+  await env.DB.batch([
+    ...(transcript ? [env.DB.prepare("INSERT INTO conversation(at,role,text) VALUES(?1,'user',?2)").bind(now, transcript.slice(0, 2000))] : []),
+    ...(reply ? [env.DB.prepare("INSERT INTO conversation(at,role,text) VALUES(?1,'assistant',?2)").bind(now + 1, reply.slice(0, 2000))] : []),
+    env.DB.prepare("DELETE FROM conversation WHERE at < ?1").bind(now - 7 * 86_400_000),
+  ]);
   return {
     transcript,
     reply,

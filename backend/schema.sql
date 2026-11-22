@@ -85,3 +85,18 @@ CREATE TABLE IF NOT EXISTS memory (
   text TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+-- What the assistant told the family (notify_family tool).
+CREATE TABLE IF NOT EXISTS alerts (
+  id TEXT PRIMARY KEY,
+  level TEXT NOT NULL,          -- info | concern | urgent
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- Recent conversation turns, kept by the hub so an app update or restart never loses the context.
+CREATE TABLE IF NOT EXISTS conversation (
+  at INTEGER NOT NULL,
+  role TEXT NOT NULL,           -- user | assistant
+  text TEXT NOT NULL
+);

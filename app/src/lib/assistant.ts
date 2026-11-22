@@ -19,6 +19,13 @@ const STOP_RE =
 const isNoise = (t: string) => t.replace(/[^\p{L}\p{N}]/gu, "").length < 2;
 
 let closeTimer: number | null = null;
+
+/** Conversation hooks used by reminder check-ins (reminders.ts). */
+export const conversation = {
+  /** Set to true as soon as he says something real in this conversation. */
+  answered: false,
+  onClose: null as null | ((answered: boolean) => void),
+};
 let listenWatchdog: number | null = null;
 let busyToken = 0;
 
@@ -113,6 +120,7 @@ export async function onFinal(ev: TranscriptEvent) {
     else closeAssistant();
     return;
   }
+  if (text) conversation.answered = true;
   if (text && STOP_RE.test(text)) {
     closeAssistant();
     return;
@@ -241,6 +249,43 @@ export function closeAssistant() {
   if (a && a.phase === "listening") void safeNative(() => PortalNative.stopListening(), undefined);
   if (a && a.phase === "speaking") void safeNative(() => PortalNative.stopSpeaking(), undefined);
   setState({ assistant: null });
+  const cb = conversation.onClose;
+  conversation.onClose = null;
+  if (cb) cb(conversation.answered);
+}
+
+/**
+ * The Portal starts the conversation itself (a reminder is due): the hub writes the opening question
+ * ("Bonjour, avez-vous pris votre comprimé ?"), then it is a normal conversation. Returns false when the
+ * hub cannot be reached (the caller falls back to the plain reminder screen).
+ */
+export async function startCheckIn(trigger: { type: "reminder"; text: string; time: string; repeat: number }, onClose: (answered: boolean) => void) {
+  if (!canUseAssistant()) return false;
+  clearCloseTimer();
+  const token = ++busyToken;
+  conversation.answered = false;
+  conversation.onClose = null;
+  setState({
+    assistant: { phase: "thinking", partial: "", transcript: "", reply: "", error: null, since: Date.now(), card: null },
+    dockVisible: false,
+    message: null,
+  });
+  const form = new FormData();
+  form.append("trigger", JSON.stringify(trigger));
+  form.append("context", JSON.stringify(buildContext()));
+  form.append("wantAudio", getState().settings.voice === "local" ? "false" : "true");
+  let res: AssistantResponse;
+  try {
+    res = await hub.assistant(form);
+  } catch (e) {
+    logger.warn("check-in failed", String(e));
+    if (token === busyToken) setState({ assistant: null });
+    return false;
+  }
+  if (token !== busyToken || !getState().assistant) return true;
+  conversation.onClose = onClose;
+  await handleResponse(res, "");
+  return true;
 }
 
 function pushHistory(...turns: Turn[]) {
@@ -256,6 +301,7 @@ function buildContext() {
     weather: weatherString(),
     localTime: localIso(Date.now(), s.settings.timezone),
     location: (() => {
+      if ((s.settings as { locationFixed?: boolean }).locationFixed) return { city: s.settings.city, lat: s.settings.lat, lon: s.settings.lon, source: "fixed" };
       const l = cachedLocation();
       return l ? { city: l.city, lat: l.lat, lon: l.lon, source: l.source || "ip" } : s.settings.city ? { city: s.settings.city } : null;
     })(),

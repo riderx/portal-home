@@ -1575,8 +1575,9 @@ img {
 /* ---------- assistant cards (show_card) ---------- */
 .assistant.has-card {
   display: grid;
+  height: 100%;
   grid-template-columns: 1.4fr 1fr;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr); /* the reply column scrolls instead of running under the buttons */
   align-items: start;
   text-align: left;
 }
@@ -1797,4 +1798,40 @@ img {
   font-size: var(--fs-body);
   margin-top: 0.25em;
   color: var(--text);
+}
+
+/* Readability guards for whatever the assistant sends (never overlap, never overflow). */
+.card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.card-day-name,
+.card-hour-time,
+.card-bar-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(var(--fs-small) * 0.9);
+}
+.card-list li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-list-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.card-big {
+  overflow-wrap: anywhere;
+}
+.assistant.has-card .assistant-heard {
+  font-size: var(--fs-small);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }

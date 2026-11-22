@@ -25,7 +25,6 @@ export function Clock({ onAdmin, compact }: { onAdmin?: () => void; compact?: bo
   useStore((s) => s.settings.language);
   const weather = useStore((s) => s.weather);
   const city = useStore((s) => s.settings.city);
-  const home = useStore((s) => ((s.settings as { locationFixed?: boolean }).locationFixed ? s.settings.city : ""));
   const fr = useStore((s) => String(s.settings.language || "fr").startsWith("fr"));
   const T = useT();
   const hold = useRef<number | null>(null);
@@ -57,8 +56,6 @@ export function Clock({ onAdmin, compact }: { onAdmin?: () => void; compact?: bo
         {formatDate(now, tz, locale())}
         <span className="clock-daypart"> · {dayPart(p.hour, fr)}</span>
       </div>
-      {/* Grounding for someone who can lose track of time and place (Lewy body dementia): always say where they are. */}
-      <div className="clock-orient">{fr ? `Vous êtes chez vous${home ? `, à ${home}` : ""}.` : `You are at home${home ? `, in ${home}` : ""}.`}</div>
       {weather && (
         <div className="clock-weather">
           <Icon name={kindOf(weather.code) === "clear" && !weather.isDay ? "clearNight" : kindOf(weather.code)} className="weather-icon" />
