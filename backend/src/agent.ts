@@ -1,0 +1,62 @@
+import type { Env } from "./env";
+import { HttpError, json, newId, safeEqual } from "./util";
+
+/** Remote management of the Portal through the native agent (bootstrap app). */
+export function requireAdmin(req: Request, env: Env) {
+  const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!env.ADMIN_TOKEN || !safeEqual(auth, env.ADMIN_TOKEN)) throw new HttpError(401, "unauthorized");
+}
+
+export async function agentPoll(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as { info?: unknown; log?: string };
+  const now = Date.now();
+  const stmts = [
+    env.DB.prepare("INSERT INTO kv(key,value) VALUES('agentInfo',?1) ON CONFLICT(key) DO UPDATE SET value=?1").bind(
+      JSON.stringify({ at: now, ...(body.info as object) }),
+    ),
+  ];
+  if (body.log) stmts.push(env.DB.prepare("INSERT INTO device_logs(at,text) VALUES(?1,?2)").bind(now, body.log.slice(0, 20000)));
+  await env.DB.batch(stmts);
+  const { results } = await env.DB.prepare(
+    "SELECT id,type,payload FROM agent_commands WHERE status='pending' ORDER BY created_at LIMIT 10",
+  ).all<{ id: string; type: string; payload: string }>();
+  if (results.length)
+    await env.DB.batch(results.map((r) => env.DB.prepare("UPDATE agent_commands SET status='sent' WHERE id=?1").bind(r.id)));
+  return json({
+    pollSeconds: results.length ? 3 : 15,
+    commands: results.map((r) => ({ id: r.id, type: r.type, ...JSON.parse(r.payload) })),
+  });
+}
+
+export async function agentResult(req: Request, env: Env) {
+  const { id, output } = (await req.json()) as { id: string; output: string };
+  await env.DB.prepare("UPDATE agent_commands SET status='done', output=?1, done_at=?2 WHERE id=?3")
+    .bind(String(output ?? "").slice(0, 100000), Date.now(), id)
+    .run();
+  return json({ ok: true });
+}
+
+export async function adminQueue(req: Request, env: Env) {
+  const { type, ...args } = (await req.json()) as { type: string; [k: string]: unknown };
+  if (!type) throw new HttpError(400, "type required");
+  const id = newId("cmd");
+  await env.DB.prepare("INSERT INTO agent_commands(id,type,payload,created_at) VALUES(?1,?2,?3,?4)")
+    .bind(id, type, JSON.stringify(args), Date.now())
+    .run();
+  return json({ id });
+}
+
+export async function adminCommand(env: Env, id: string) {
+  const row = await env.DB.prepare("SELECT * FROM agent_commands WHERE id=?1").bind(id).first();
+  if (!row) throw new HttpError(404, "not found");
+  return json(row);
+}
+
+export async function adminStatus(env: Env) {
+  const info = await env.DB.prepare("SELECT value FROM kv WHERE key='agentInfo'").first<{ value: string }>();
+  const { results: logs } = await env.DB.prepare("SELECT at,text FROM device_logs ORDER BY at DESC LIMIT 20").all();
+  const { results: cmds } = await env.DB.prepare(
+    "SELECT id,type,status,created_at,done_at,substr(output,1,300) AS output FROM agent_commands ORDER BY created_at DESC LIMIT 10",
+  ).all();
+  return json({ now: Date.now(), agent: info ? JSON.parse(info.value) : null, logs, commands: cmds });
+}

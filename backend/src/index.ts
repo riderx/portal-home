@@ -1,0 +1,220 @@
+import type { Env } from "./env";
+import { settings } from "./env";
+import { handleAssistant } from "./assistant";
+import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
+import { syncGoogleAlbums } from "./google";
+import { callPage } from "./pages/call";
+import { familyPage } from "./pages/family";
+import { feedItems, storeNote, storePhoto } from "./photos";
+import { addReminder, deleteReminder, listReminders } from "./reminders";
+import { handleTelegram } from "./telegram";
+import { adminCommand, adminQueue, adminStatus, agentPoll, agentResult, requireAdmin } from "./agent";
+import { portalPage } from "./pages/portal";
+import { corsHeaders, html, HttpError, json, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
+
+export { CallRoom };
+
+const MAX_UPLOAD = 15 * 1024 * 1024;
+
+async function deviceState(env: Env, origin: string) {
+  const [contacts, reminders, events, fv] = await Promise.all([
+    env.DB.prepare("SELECT id,name,relation,photo_r2_key FROM contacts ORDER BY name").all<{
+      id: string;
+      name: string;
+      relation: string | null;
+      photo_r2_key: string | null;
+    }>(),
+    listReminders(env),
+    env.DB.prepare("SELECT id,type,payload,created_at FROM events WHERE acked=0 AND created_at > ?1 ORDER BY created_at")
+      .bind(Date.now() - 120_000)
+      .all<{ id: string; type: string; payload: string; created_at: number }>(),
+    env.DB.prepare("SELECT value FROM kv WHERE key='feedVersion'").first<{ value: string }>(),
+  ]);
+  return {
+    serverTime: Date.now(),
+    settings: settings(env),
+    contacts: await Promise.all(
+      contacts.results.map(async (c) => ({
+        id: c.id,
+        name: c.name,
+        relation: c.relation,
+        photoUrl: c.photo_r2_key ? await signedUrl(env, origin, `/c/${c.id}`) : null,
+      })),
+    ),
+    reminders,
+    events: events.results.map((e) => ({ id: e.id, type: e.type, createdAt: e.created_at, ...JSON.parse(e.payload) })),
+    feedVersion: Number(fv?.value ?? 0),
+  };
+}
+
+async function serveObject(env: Env, key: string, immutable = true) {
+  const obj = await env.PHOTOS.get(key);
+  if (!obj) throw new HttpError(404, "not found");
+  return new Response(obj.body, {
+    headers: {
+      "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "cache-control": immutable ? "private, max-age=31536000, immutable" : "private, max-age=300",
+      etag: obj.httpEtag,
+    },
+  });
+}
+
+async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  const origin = url.origin;
+  const path = url.pathname;
+  const m = req.method;
+  if (m === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  // ---- public pages ----
+  if (m === "GET" && path === "/") return html(familyPage(settings(env).grandpaName));
+  if (m === "GET" && path === "/api/ice") return json({ iceServers: await iceServers(env) });
+
+  let p: RegExpMatchArray | null;
+  if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
+  if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) return html(callPage(p[1]));
+
+  // ---- signed media ----
+  if (m === "GET" && (p = path.match(/^\/(p|c)\/([\w-]+)$/))) {
+    if (!(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad signature");
+    if (p[1] === "c") return serveObject(env, `contacts/${p[2]}`, false);
+    const row = await env.DB.prepare("SELECT r2_key FROM photos WHERE id=?1").bind(p[2]).first<{ r2_key: string | null }>();
+    if (!row?.r2_key) throw new HttpError(404, "not found");
+    return serveObject(env, row.r2_key);
+  }
+  if (m === "GET" && (p = path.match(/^\/tts\/(tts_[\w-]+\.mp3)$/))) {
+    if (!(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad signature");
+    return serveObject(env, `tts/${p[1]}`);
+  }
+
+  // ---- temporary hosted Portal UI (loaded by the bootstrap app) ----
+  if (m === "GET" && (path === "/portal" || path === "/portal/")) return html(portalPage());
+
+  // ---- signed downloads (APK, setup scripts) ----
+  if (m === "GET" && (p = path.match(/^\/dl\/([\w.-]+)$/))) {
+    if (!(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad signature");
+    const obj = await env.PHOTOS.get(`files/${p[1]}`);
+    if (!obj) throw new HttpError(404, "not found");
+    return new Response(obj.body, {
+      headers: {
+        "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+        "content-disposition": `attachment; filename="${p[1]}"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  // ---- admin (remote management) ----
+  if (path.startsWith("/api/admin/")) {
+    requireAdmin(req, env);
+    if (m === "GET" && path === "/api/admin/status") return adminStatus(env);
+    if (m === "POST" && path === "/api/admin/agent") return adminQueue(req, env);
+    if (m === "GET" && (p = path.match(/^\/api\/admin\/agent\/([\w-]+)$/))) return adminCommand(env, p[1]);
+    if (m === "PUT" && (p = path.match(/^\/api\/admin\/files\/([\w.-]+)$/))) {
+      await env.PHOTOS.put(`files/${p[1]}`, req.body, {
+        httpMetadata: { contentType: req.headers.get("content-type") ?? "application/octet-stream" },
+      });
+      return json({ url: await signedUrl(env, origin, `/dl/${p[1]}`) });
+    }
+    throw new HttpError(404, "not found");
+  }
+
+  // ---- telegram ----
+  if (m === "POST" && (p = path.match(/^\/telegram\/([\w-]+)$/))) return handleTelegram(req, env, ctx, origin, p[1]);
+
+  // ---- device ----
+  if (path.startsWith("/api/device/")) {
+    requireDevice(req, env);
+    if (m === "POST" && path === "/api/device/agent") return agentPoll(req, env);
+    if (m === "POST" && path === "/api/device/agent/result") return agentResult(req, env);
+    if (m === "GET" && path === "/api/device/state") return json(await deviceState(env, origin));
+    if (m === "GET" && path === "/api/device/feed")
+      return json({ items: await feedItems(env, origin, Number(url.searchParams.get("limit") ?? 500)) });
+    if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, origin));
+    if (m === "POST" && path === "/api/device/call") {
+      const { contactId } = (await req.json()) as { contactId?: string };
+      if (!contactId) throw new HttpError(400, "contactId required");
+      const c = await createOutgoingCall(env, origin, contactId);
+      return json({ callId: c.callId, roomUrl: c.roomUrl });
+    }
+    if (m === "POST" && (p = path.match(/^\/api\/device\/call\/([\w-]+)\/status$/))) {
+      const { status } = (await req.json()) as { status: string };
+      await setCallStatus(env, p[1], status);
+      return json({ ok: true });
+    }
+    if (m === "POST" && (p = path.match(/^\/api\/device\/events\/([\w-]+)\/ack$/))) {
+      await env.DB.prepare("UPDATE events SET acked=1 WHERE id=?1").bind(p[1]).run();
+      return json({ ok: true });
+    }
+    if (m === "POST" && path === "/api/device/heartbeat") {
+      const body = await req.text();
+      await env.DB.prepare("INSERT INTO kv(key,value) VALUES('heartbeat',?1) ON CONFLICT(key) DO UPDATE SET value=?1")
+        .bind(JSON.stringify({ at: Date.now(), ...JSON.parse(body || "{}") }))
+        .run();
+      return json({ ok: true });
+    }
+    throw new HttpError(404, "not found");
+  }
+
+  // ---- family ----
+  if (path.startsWith("/api/family/")) {
+    requireFamily(req, env);
+    if (m === "POST" && path === "/api/family/upload") {
+      const form = await req.formData();
+      const sender = String(form.get("sender") ?? "").slice(0, 60) || "Family";
+      const text = String(form.get("text") ?? "").trim().slice(0, 1000);
+      const files = form.getAll("photos").filter((f): f is File => typeof f !== "string");
+      let count = 0;
+      for (const f of files.slice(0, 20)) {
+        if (f.size > MAX_UPLOAD || !f.type.startsWith("image/")) continue;
+        await storePhoto(env, ctx, { bytes: await f.arrayBuffer(), contentType: f.type, source: "upload", sender, text: text || null });
+        count++;
+      }
+      if (!count && text) {
+        await storeNote(env, sender, text, "upload");
+        count = 1;
+      }
+      return json({ count });
+    }
+    if (m === "POST" && path === "/api/family/call") {
+      const { name } = (await req.json()) as { name?: string };
+      const c = await createIncomingCall(env, origin, (name || "Family").slice(0, 60));
+      return json({ callId: c.callId, roomUrl: c.familyUrl });
+    }
+    if (m === "GET" && path === "/api/family/reminders") return json({ reminders: await listReminders(env) });
+    if (m === "POST" && path === "/api/family/reminders") {
+      const b = (await req.json()) as { time: string; days?: string; text: string };
+      if (!b.text?.trim()) throw new HttpError(400, "text required");
+      try {
+        return json({ reminder: await addReminder(env, { time: b.time, days: b.days, text: b.text.trim(), createdBy: "web" }) });
+      } catch (e) {
+        throw new HttpError(400, String((e as Error).message));
+      }
+    }
+    if (m === "DELETE" && (p = path.match(/^\/api\/family\/reminders\/([\w-]+)$/)))
+      return json({ ok: await deleteReminder(env, p[1]) });
+    throw new HttpError(404, "not found");
+  }
+
+  throw new HttpError(404, "not found");
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    try {
+      return await route(req, env, ctx);
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      console.error("unhandled", e);
+      return json({ error: "internal error" }, 500);
+    }
+  },
+  async scheduled(_event, env, ctx) {
+    await syncGoogleAlbums(env, ctx);
+    // housekeeping: old events + spoken replies
+    await env.DB.prepare("DELETE FROM events WHERE created_at < ?1").bind(Date.now() - 86_400_000).run();
+    const old = await env.PHOTOS.list({ prefix: "tts/", limit: 500 });
+    const stale = old.objects.filter((o) => o.uploaded.getTime() < Date.now() - 86_400_000).map((o) => o.key);
+    if (stale.length) await env.PHOTOS.delete(stale);
+  },
+} satisfies ExportedHandler<Env>;

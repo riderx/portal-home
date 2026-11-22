@@ -1,0 +1,68 @@
+CREATE TABLE IF NOT EXISTS photos (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'photo',      -- photo | note
+  source TEXT NOT NULL,                    -- telegram | upload | google_photos
+  r2_key TEXT,
+  remote_url TEXT,
+  caption TEXT,
+  text TEXT,
+  sender TEXT,
+  created_at INTEGER NOT NULL,
+  taken_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS photos_remote ON photos(remote_url);
+CREATE INDEX IF NOT EXISTS photos_created ON photos(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS contacts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  relation TEXT,
+  telegram_chat_id TEXT UNIQUE,
+  photo_r2_key TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reminders (
+  id TEXT PRIMARY KEY,
+  time TEXT NOT NULL,
+  days TEXT NOT NULL DEFAULT 'daily',
+  text TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calls (
+  id TEXT PRIMARY KEY,
+  room TEXT NOT NULL,
+  direction TEXT NOT NULL,                 -- outgoing (grandpa→family) | incoming
+  contact_name TEXT,
+  status TEXT NOT NULL,                    -- ringing | answered | declined | ended
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  acked INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_commands (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | sent | done
+  output TEXT,
+  created_at INTEGER NOT NULL,
+  done_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS device_logs (
+  at INTEGER NOT NULL,
+  text TEXT NOT NULL
+);

@@ -1,0 +1,57 @@
+import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
+import { closeAssistant, startListening } from "../lib/assistant";
+import { useT } from "../lib/i18n";
+import type { AssistantInfo } from "../lib/store";
+
+function Orb({ phase }: { phase: AssistantInfo["phase"] }) {
+  return (
+    <div className={`orb orb-${phase}`} aria-hidden="true">
+      <span className="orb-ring r1" />
+      <span className="orb-ring r2" />
+      <span className="orb-ring r3" />
+      <span className="orb-core">
+        {phase === "thinking" ? (
+          <span className="orb-dots">
+            <i />
+            <i />
+            <i />
+          </span>
+        ) : phase === "speaking" ? (
+          <span className="orb-bars">
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+        ) : (
+          <Icon name="mic" />
+        )}
+      </span>
+    </div>
+  );
+}
+
+export function Assistant({ a }: { a: AssistantInfo }) {
+  const T = useT();
+  const label = a.phase === "listening" ? T.listening : a.phase === "thinking" ? T.thinking : null;
+  const heard = a.phase === "listening" ? a.partial : a.transcript;
+  return (
+    <div className={`screen assistant is-${a.phase}`} role="dialog" aria-live="polite">
+      <div className="assistant-top">
+        <Orb phase={a.phase} />
+        {label && <p className="assistant-label">{label}</p>}
+      </div>
+      <div className="assistant-body">
+        {heard && <p className={`assistant-heard ${a.phase === "listening" ? "is-live" : ""}`}>« {heard} »</p>}
+        {a.reply && <p className="assistant-reply">{a.reply}</p>}
+        {a.error && <p className="assistant-reply is-error">{a.error}</p>}
+      </div>
+      <nav className="assistant-actions">
+        {(a.phase === "error" || a.phase === "speaking") && <Button icon="mic" label={a.phase === "error" ? T.tryAgain : T.talk} onPress={() => void startListening()} />}
+        <Button icon="close" tone="accent" label={T.close} onPress={closeAssistant} />
+      </nav>
+    </div>
+  );
+}

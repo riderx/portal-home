@@ -1,0 +1,85 @@
+/* Design tokens — see DESIGN.md.
+ * Old-WebView safety: base values use only calc() + vmin/vh/vw (Chrome 26+). clamp()/min() are
+ * layered on top inside @supports, because an unsupported function inside a custom property
+ * would make every var() use invalid instead of falling back. */
+:root {
+  /* palette (warm, high contrast) */
+  --bg: #14110e;
+  --bg-2: #1b1612;
+  --surface: #221c17;
+  --surface-2: #2e261f;
+  --surface-3: #3a3028;
+  --line: #4a3e33;
+  --text: #f7f0e4;
+  --text-dim: #dccfb9;
+  --text-faint: #b9ab95;
+  --accent: #f29a4a;
+  --accent-press: #d9802f;
+  --on-accent: #1c1007;
+  --green: #1d7440;
+  --green-press: #155b31;
+  --red: #b42a20;
+  --red-press: #8f1f17;
+  --on-color: #ffffff;
+  --paper: #f4ead8;
+  --paper-edge: #e3d3b8;
+  --ink: #2a1f16;
+  --ink-dim: #5a4636;
+  --night: #6f6257;
+  --shadow: rgba(0, 0, 0, 0.55);
+  --scrim: rgba(12, 9, 7, 0.9);
+
+  /* type */
+  --font: Roboto, "Noto Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Noto Serif", "Droid Serif", Georgia, "Times New Roman", serif;
+  --fs-small: calc(10px + 1.85vmin); /* 24.8 @800 · 30 @1080 */
+  --fs-body: calc(12px + 2.25vmin); /* 30 @800 · 36 @1080 */
+  --fs-button: calc(14px + 3.1vmin); /* 38.8 @800 · 47.5 @1080 */
+  --fs-title: calc(14px + 3.6vmin); /* 42.8 @800 · 52.9 @1080 */
+  --fs-huge: calc(16px + 6.6vmin); /* 68.8 @800 · 87 @1080 */
+  --fs-caption: calc(8px + 3vmin); /* 32 @800 · 40 @1080 */
+  --fs-clock: 20vmin;
+  --fs-note: calc(12px + 4.2vmin);
+  --lh: 1.28;
+
+  /* space & size */
+  --tap: calc(48px + 11vmin); /* 136 @800 · 167 @1080 — never below 120 */
+  --gap: calc(16px + 2.4vmin); /* 35 @800 */
+  --pad: calc(12px + 2.6vmin); /* 33 @800 */
+  --radius: calc(8px + 1.8vmin);
+  --radius-sm: calc(6px + 1vmin);
+  --icon: calc(16px + 4.2vmin); /* button icon size */
+  --avatar: calc(40px + 19vmin); /* contact grid photo */
+  --avatar-lg: calc(40px + 26vmin); /* call screens */
+  --avatar-xl: calc(40px + 30vmin); /* incoming call */
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fade: 1.6s;
+}
+
+@supports (width: clamp(1px, 2px, 3px)) {
+  :root {
+    --fs-small: clamp(24px, 3.1vmin, 46px);
+    --fs-body: clamp(28px, 3.7vmin, 56px);
+    --fs-button: clamp(36px, 4.9vmin, 64px);
+    --fs-title: clamp(38px, 5.4vmin, 76px);
+    --fs-huge: clamp(52px, 8.5vmin, 120px);
+    --fs-caption: clamp(28px, min(4vh, 5.2vw), 60px);
+    --fs-clock: min(22vh, 20vw);
+    --fs-note: clamp(36px, 5.6vmin, 90px);
+    --tap: max(120px, 17vmin);
+    --gap: clamp(32px, 4.5vmin, 64px);
+    --pad: clamp(24px, 4vmin, 72px);
+    --radius: clamp(20px, 3vmin, 36px);
+    --icon: clamp(40px, 6.2vmin, 84px);
+    --avatar: clamp(150px, 24vmin, 300px);
+    --avatar-lg: clamp(190px, 32vmin, 380px);
+    --avatar-xl: clamp(220px, 36vmin, 440px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fade: 0.4s;
+  }
+}

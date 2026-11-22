@@ -1,0 +1,42 @@
+# Fly.io option (see README "Fly.io"): works for signaling, contacts and messages, but WebRTC media
+# to the Portal needs a TURN server, because Fly machines cannot receive UDP on arbitrary ports.
+# A VPS with a public IP is recommended instead.
+#
+#   fly launch --no-deploy --copy-config
+#   fly volumes create bridge_data --size 1
+#   fly secrets set TG_API_ID=... TG_API_HASH=... TG_SESSION_STRING=... HUB_URL=... \
+#       BRIDGE_TOKEN=... DEVICE_TOKEN=... ICE_SERVERS='[{"urls":["turn:turn.example.com:3478"],"username":"u","credential":"p"}]'
+#   fly deploy
+app = "portal-bridge"
+primary_region = "cdg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DATA_DIR = "/data"
+  LOG_FORMAT = "json"
+
+[mounts]
+  source = "bridge_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Must stay up 24/7: it holds the Telegram session and receives calls.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"

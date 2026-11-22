@@ -1,0 +1,88 @@
+/** 1:1 WebRTC call page — used by the Portal WebView and by family phones. */
+export const callPage = (room: string) => `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Video call</title>
+<style>
+  :root { color-scheme: dark; }
+  html,body { margin:0; height:100%; background:#000; color:#fff; font-family: system-ui, sans-serif; overflow:hidden; }
+  #remote { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; background:#111; }
+  #local { position:fixed; right:16px; bottom:110px; width:24vw; max-width:260px; aspect-ratio:3/4; object-fit:cover;
+           border-radius:16px; border:3px solid #fff3; transform:scaleX(-1); background:#222; }
+  #status { position:fixed; top:40%; left:0; right:0; text-align:center; font-size:clamp(24px,5vw,56px); text-shadow:0 2px 8px #000; }
+  #bar { position:fixed; left:0; right:0; bottom:20px; display:flex; gap:16px; justify-content:center; }
+  button { border:0; border-radius:999px; font-size:22px; padding:18px 28px; color:#fff; background:#ffffff26; }
+  #hang { background:#d92d20; font-weight:700; padding:18px 40px; }
+  body.grandpa #bar { display:none; } /* Portal shows its own native hang-up button */
+</style></head>
+<body>
+<video id="remote" autoplay playsinline></video>
+<video id="local" autoplay playsinline muted></video>
+<div id="status">Connecting…</div>
+<div id="bar"><button id="mute">Mute</button><button id="cam">Camera off</button><button id="hang">Hang up</button></div>
+<script>
+const params = new URLSearchParams(location.search);
+const role = params.get("role") || "family";
+if (role === "grandpa") document.body.classList.add("grandpa");
+const statusEl = document.getElementById("status");
+const say = (t) => { statusEl.textContent = t; statusEl.style.display = t ? "block" : "none"; };
+let pc, ws, localStream, ended = false, makingOffer = false;
+const polite = role === "grandpa";
+
+async function start() {
+  const ice = await fetch("/api/ice").then(r => r.json()).catch(() => ({ iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] }));
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (e) { say("Camera/microphone blocked: " + e.message); return; }
+  document.getElementById("local").srcObject = localStream;
+
+  pc = new RTCPeerConnection({ iceServers: ice.iceServers });
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  pc.ontrack = (e) => { document.getElementById("remote").srcObject = e.streams[0]; say(""); };
+  pc.onicecandidate = (e) => e.candidate && send({ type: "ice", candidate: e.candidate });
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "failed") { say("Connection lost, retrying…"); pc.restartIce(); }
+  };
+  pc.onnegotiationneeded = async () => {
+    try { makingOffer = true; await pc.setLocalDescription(); send({ type: "offer", sdp: pc.localDescription }); }
+    finally { makingOffer = false; }
+  };
+
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(proto + "://" + location.host + "/call/${room}/ws");
+  ws.onmessage = async (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "welcome") say(m.peers ? "Connecting…" : "Calling… waiting for the other person");
+    else if (m.type === "peer-joined") { say("Connecting…"); pc.onnegotiationneeded(); }
+    else if (m.type === "peer-left" || m.type === "bye") { say("Call ended"); finish(false); }
+    else if (m.type === "offer") {
+      const collision = makingOffer || pc.signalingState !== "stable";
+      if (collision && !polite) return;
+      await pc.setRemoteDescription(m.sdp);
+      await pc.setLocalDescription();
+      send({ type: "answer", sdp: pc.localDescription });
+    } else if (m.type === "answer") await pc.setRemoteDescription(m.sdp);
+    else if (m.type === "ice") { try { await pc.addIceCandidate(m.candidate); } catch {} }
+  };
+  ws.onclose = () => { if (!ended) say("Disconnected"); };
+}
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function finish(notify) {
+  if (ended) return; ended = true;
+  if (notify) send({ type: "bye" });
+  try { localStream && localStream.getTracks().forEach(t => t.stop()); pc && pc.close(); ws && ws.close(); } catch {}
+  if (window.PortalBridge) window.PortalBridge.onCallEnded();
+}
+window.hangUp = () => { say("Call ended"); finish(true); };
+document.getElementById("hang").onclick = window.hangUp;
+document.getElementById("mute").onclick = (e) => {
+  const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Mute" : "Unmute";
+};
+document.getElementById("cam").onclick = (e) => {
+  const t = localStream.getVideoTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Camera off" : "Camera on";
+};
+start();
+</script></body></html>`;

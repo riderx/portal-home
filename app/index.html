@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#14110e" />
+    <title>Portal Home</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #14110e; color: #f7f0e4; }
+      #boot-error { display: none; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 99999;
+        background: #14110e; color: #f7f0e4; font-family: Roboto, "Noto Sans", Arial, sans-serif;
+        padding: 6vmin; box-sizing: border-box; text-align: center; }
+      #boot-error h1 { font-size: 7vmin; margin: 8vh 0 3vh; font-weight: 500; }
+      #boot-error p { font-size: 4vmin; line-height: 1.35; margin: 0 0 2vh; color: #dccfb9; }
+      #boot-error .tech { font-size: 2.8vmin; color: #b9ab95; margin-top: 4vh; word-break: break-all; }
+      #boot-error button { font: inherit; font-size: 5vmin; min-height: 120px; padding: 0 8vmin; margin-top: 5vh;
+        border: 0; border-radius: 3vmin; background: #f29a4a; color: #1c1007; }
+    </style>
+    <script>
+      // Watchdog (ES3/ES5 only, must run on any WebView): if the app bundle fails to load or crashes
+      // before booting, show a readable screen with the WebView version instead of a blank page.
+      (function () {
+        var shown = false;
+        function chrome() { var m = /Chrome\/([\d.]+)/.exec(navigator.userAgent); return m ? m[1] : "?"; }
+        function show(reason) {
+          if (shown || window.__PH_BOOTED) return;
+          shown = true;
+          var go = function () {
+            var el = document.getElementById("boot-error");
+            if (!el) return setTimeout(go, 50);
+            document.getElementById("be-tech").innerHTML =
+              "WebView / Chrome " + chrome() + "<br>" + String(reason || "").replace(/</g, "&lt;").slice(0, 300) +
+              "<br>" + navigator.userAgent.replace(/</g, "&lt;");
+            el.style.display = "block";
+          };
+          go();
+          setTimeout(function () { if (!window.__PH_BOOTED) location.reload(); }, 60000); // keep trying
+        }
+        window.__PH_SHOW_BOOT_ERROR = show;
+        var lastErr = "";
+        window.addEventListener("error", function (e) {
+          var t = e && e.target;
+          // A missing bundle file is fatal; script errors before boot are only remembered, because
+          // Vite's modern-browser probe throws on purpose on older WebViews before the legacy
+          // bundle takes over. If nothing boots within 20 s, the last error is shown.
+          if (t && (t.tagName === "SCRIPT" || t.tagName === "LINK")) show("Failed to load " + (t.src || t.href));
+          else if (!window.__PH_BOOTED) lastErr = (e && e.message) || "script error";
+        }, true);
+        setTimeout(function () { show("App did not start within 20 s. " + lastErr); }, 20000);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="boot-error" role="alert">
+      <h1>Portal Home n’a pas pu démarrer</h1>
+      <p>Le logiciel de l’écran a un problème. Je réessaie tout seul dans une minute.</p>
+      <p>The screen software could not start. Retrying in one minute.</p>
+      <button type="button" onclick="location.reload()">Réessayer</button>
+      <p class="tech" id="be-tech"></p>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
