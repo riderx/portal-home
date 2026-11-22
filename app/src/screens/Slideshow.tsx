@@ -7,6 +7,7 @@ import { hubUrl } from "../lib/api";
 import { photoSrc, videoSrc } from "../lib/cache";
 import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { Avatar } from "../components/Avatar";
 import { zonedParts } from "../lib/time";
 import type { FeedItem } from "../types";
 
@@ -273,7 +274,7 @@ export function SlideLayers({ layers, front, slideSeconds }: { layers: [Slide | 
               <div className="note-wrap">
                 <div className="note-card">
                   <p className="note-text">{sl.item.text}</p>
-                  {sl.item.sender && <p className="note-sign">{T.noteFrom(sl.item.sender)}</p>}
+                  {sl.item.sender && <NoteSign sender={sl.item.sender} label={T.noteFrom(sl.item.sender)} />}
                 </div>
               </div>
             ) : sl.tiles && sl.tiles.length > 1 ? (
@@ -333,5 +334,16 @@ function SlideVideo({ src, poster, fit, playing }: { src: string; poster: string
         if (url.endsWith("=m22")) setUrl(url.replace(/=m22$/, "=m18"));
       }}
     />
+  );
+}
+
+/** "— Martin" under a family note, with the sender's photo when we know them. */
+function NoteSign({ sender, label }: { sender: string; label: string }) {
+  const c = useStore((s) => s.contacts.find((x) => x.name.toLowerCase() === sender.toLowerCase()) || null);
+  return (
+    <p className="note-sign">
+      {c && <Avatar contact={c} size="1.8em" />}
+      {label}
+    </p>
   );
 }

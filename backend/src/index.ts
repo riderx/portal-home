@@ -17,11 +17,13 @@ const MAX_UPLOAD = 15 * 1024 * 1024;
 
 async function deviceState(env: Env, origin: string) {
   const [contacts, reminders, events, fv] = await Promise.all([
-    env.DB.prepare("SELECT id,name,relation,photo_r2_key FROM contacts ORDER BY name").all<{
+    env.DB.prepare("SELECT id,name,relation,photo_r2_key,channel,favorite FROM contacts ORDER BY name").all<{
       id: string;
       name: string;
       relation: string | null;
       photo_r2_key: string | null;
+      channel: string | null;
+      favorite: number | null;
     }>(),
     listReminders(env),
     env.DB.prepare("SELECT id,type,payload,created_at FROM events WHERE acked=0 AND created_at > ?1 ORDER BY created_at")
@@ -37,6 +39,9 @@ async function deviceState(env: Env, origin: string) {
         id: c.id,
         name: c.name,
         relation: c.relation,
+        // "telegram" = real Telegram call through the bridge; otherwise the web call (link sent by the bot).
+        channel: c.channel === "telegram" && settings(env).bridgeUrl ? "telegram" : "web",
+        favorite: !!c.favorite,
         photoUrl: c.photo_r2_key ? await signedUrl(env, origin, `/c/${c.id}`) : null,
       })),
     ),

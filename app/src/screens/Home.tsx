@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { openSystemSettings, startListening } from "../lib/assistant";
@@ -8,7 +9,7 @@ import { formatDate, hhmm, zonedParts } from "../lib/time";
 import { kindOf, weatherLabel } from "../lib/weather";
 import { SlideLayers, useSlideshow } from "./Slideshow";
 
-const DOCK_MS = 20000;
+const DOCK_MS = 12000;
 const ADMIN_HOLD_MS = 5000;
 
 /** Morning / afternoon / evening / night: the part of the day matters as much as the hour. */
@@ -96,9 +97,14 @@ export function Home() {
     };
   }, [dock]);
 
-  // Any touch while the dock is open restarts its timer (nothing vanishes under his finger).
+  // A tap on the photo shows the buttons; another tap on the photo hides them again
+  // (taps on the buttons themselves never reach here). They also hide by themselves after 12 s.
   const onSurface = () => {
-    if (!getState().dockVisible) setState({ dockVisible: true });
+    if (getState().dockVisible) {
+      setState({ dockVisible: false });
+      return;
+    }
+    setState({ dockVisible: true });
     armDock();
   };
 
@@ -106,9 +112,11 @@ export function Home() {
   const caption = cur && cur.item.kind === "photo" ? cur.item.caption : null;
   const sender = cur ? cur.item.sender : null;
   const canWake = voiceWake === "ready" || !isNativeVoice;
+  const contacts = useStore((s) => s.contacts);
+  const senderContact = sender ? contacts.find((c) => c.name.toLowerCase() === sender.toLowerCase()) || null : null;
 
   return (
-    <div className="screen home" onPointerDown={onSurface} onClick={onSurface}>
+    <div className="screen home" onClick={onSurface}>
       <SlideLayers layers={show.layers} front={show.front} slideSeconds={show.slideSeconds} />
       {show.empty && (
         <div className="home-empty">
@@ -139,7 +147,10 @@ export function Home() {
           {cur.isNew && !cur.item.read && cur.memoryYears === 0 && <div className="pill pill-new">{cur.item.kind === "note" ? T.newNote : T.newPhoto}</div>}
           {caption && <p className="caption">{caption}</p>}
           {sender && cur.item.kind === "photo" && (
-            <p className="caption-from">{cur.item.source === "google_photos" ? sender : T.from(sender)}</p>
+            <p className="caption-from">
+              {senderContact && <Avatar contact={senderContact} size="1.6em" />}
+              {cur.item.source === "google_photos" ? sender : T.from(sender)}
+            </p>
           )}
         </div>
       )}

@@ -108,7 +108,8 @@ export async function startCall(contact: Contact, opts: { video?: boolean; callI
   setState({ call: newCall(contact, "out", video, null), incoming: null, missedCall: null });
   await enterCallMode();
 
-  if (contact.channel === "web") {
+  // No Telegram bridge configured → the web call (the bot sends the family a link) is the only way.
+  if (contact.channel === "web" || !getState().settings.bridgeUrl) {
     try {
       const r = opts.roomUrl && opts.callId ? { callId: opts.callId, roomUrl: opts.roomUrl } : await hub.startWebCall(contact.id);
       patchCall({ callId: r.callId, roomUrl: r.roomUrl, phase: "active", startedAt: Date.now() });

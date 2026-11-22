@@ -1982,3 +1982,19 @@ img {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.note-sign,
+.caption-from {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.note-sign {
+  justify-content: flex-end;
+}
+.note-sign .avatar,
+.caption-from .avatar {
+  flex: 0 0 auto;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  font-size: 0.5em;
+}
