@@ -14,11 +14,11 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Bump versionCode for every APK you publish with PUT /api/admin/apk.
-        versionCode 10
+        versionCode 11
         // = package.json version: Capgo compares it to detect a native update and drop older downloaded bundles.
         versionName new groovy.json.JsonSlurper().parse(file("../../package.json")).version
         // PortalNative plugin API level; the web layer compares it with state.minNativeVersion.
-        buildConfigField "int", "NATIVE_VERSION", "4"
+        buildConfigField "int", "NATIVE_VERSION", "5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Portal / Portal+ are arm64-v8a. (sherpa-onnx ships 4 ABIs; keep only this one.)

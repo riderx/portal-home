@@ -67,6 +67,32 @@ class MainActivity : BridgeActivity() {
         }
     }
 
+    // Hardware way into the "Réglages" menu: hold volume − for 3 s, or press both volume keys together.
+    private var volDownAt = 0L
+    private var volUpDown = false
+    private var volDownDown = false
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || code == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
+            val down = event.action == android.view.KeyEvent.ACTION_DOWN
+            if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP) volUpDown = down
+            if (code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (down && event.repeatCount == 0) volDownAt = event.eventTime
+                volDownDown = down
+                if (down && event.repeatCount > 0 && event.eventTime - volDownAt > 3000) {
+                    volDownAt = Long.MAX_VALUE / 2
+                    Events.emit("systemMenu")
+                    return true
+                }
+            }
+            if (down && volUpDown && volDownDown) {
+                Events.emit("systemMenu")
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemUi()

@@ -87,6 +87,7 @@ function wireNative() {
   void PortalNative.addListener("partialTranscript", (e) => onPartial(e));
   void PortalNative.addListener("finalTranscript", (e) => void onFinal(e));
   void PortalNative.addListener("voiceStatus", (v) => setState({ voice: v }));
+  void PortalNative.addListener("systemMenu", () => go("system"));
   let lastProgress = 0;
   void PortalNative.addListener("modelProgress", (e: { state?: string }) => {
     // progress events arrive every 1 %: refresh at most every 3 s, but always on state changes

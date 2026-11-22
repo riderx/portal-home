@@ -181,6 +181,19 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       await env.DB.prepare("UPDATE events SET acked=1 WHERE id=?1").bind(p[1]).run();
       return json({ ok: true });
     }
+    // App logs (batched by app/src/lib/logger.ts) → device_logs, shown in GET /api/admin/status.
+    if (m === "POST" && path === "/api/device/log") {
+      const entries = (await req.json().catch(() => [])) as { level?: string; message?: string; at?: number }[];
+      const list = (Array.isArray(entries) ? entries : []).slice(-50);
+      if (list.length)
+        await env.DB.batch(
+          list.map((e) =>
+            env.DB.prepare("INSERT INTO device_logs(at,text) VALUES(?1,?2)").bind(Number(e.at) || Date.now(), `[app ${e.level ?? "info"}] ${String(e.message ?? "").slice(0, 2000)}`),
+          ),
+        );
+      await env.DB.prepare("DELETE FROM device_logs WHERE at < ?1").bind(Date.now() - 7 * 86_400_000).run();
+      return json({ ok: true });
+    }
     if (m === "POST" && path === "/api/device/screenshot") {
       const { jpeg } = (await req.json()) as { jpeg?: string };
       if (!jpeg) throw new HttpError(400, "jpeg required");

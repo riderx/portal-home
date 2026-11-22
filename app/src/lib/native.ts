@@ -125,6 +125,7 @@ export interface PortalNativePlugin {
       | "finalTranscript"
       | "voiceState"
       | "voiceStatus"
+      | "systemMenu"
       | "modelProgress"
       | "backButton"
       | "apkStatus"

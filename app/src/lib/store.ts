@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { Card, Contact, DeviceState, FeedItem, Provisioning, Reminder, Settings } from "../types";
 import type { VoiceStatus } from "./native";
 
-export type Screen = "home" | "photos" | "contacts" | "reminders" | "admin" | "setup";
+export type Screen = "home" | "photos" | "contacts" | "reminders" | "admin" | "setup" | "system";
 
 export type CallPhase = "idle" | "outgoing" | "ringing" | "connecting" | "active" | "ended";
 export type EndReason = "ended" | "declined" | "busy" | "no_answer" | "failed" | "cancelled" | "unavailable";

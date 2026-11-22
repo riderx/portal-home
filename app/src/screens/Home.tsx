@@ -146,9 +146,14 @@ export function Home() {
 
       {dock && (
         <div className="dock-wrap" onPointerDown={(e) => { e.stopPropagation(); armDock(); }} onClick={(e) => e.stopPropagation()}>
-          <p className="dock-hint">
-            <Icon name="mic" /> {canWake ? T.hint(titleCase(wakeWord || "bonjour portail")) : T.hintNoVoice}
-          </p>
+          <div className="dock-top">
+            <p className="dock-hint">
+              <Icon name="mic" /> {canWake ? T.hint(titleCase(wakeWord || "bonjour portail")) : T.hintNoVoice}
+            </p>
+            <button type="button" className="dock-gear" aria-label="Réglages" onClick={() => go("system")}>
+              <Icon name="gear" /> Réglages
+            </button>
+          </div>
           <nav className="dock">
             <Button vertical tone="accent" icon="phone" label={T.call} onPress={() => go("contacts")} />
             <Button vertical tone="neutral" icon="photos" label={T.photos} onPress={() => go("photos", { photosSender: null })} />

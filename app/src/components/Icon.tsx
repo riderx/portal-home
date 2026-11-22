@@ -30,7 +30,9 @@ export type IconName =
   | "showers"
   | "snow"
   | "storm"
-  | "note";
+  | "note"
+  | "gear"
+  | "wifi";
 
 const P: Record<IconName, ReactElement> = {
   phone: <path d="M6.6 3.5h2.6l1.6 4.3-2 1.6a12 12 0 0 0 5.8 5.8l1.6-2 4.3 1.6v2.6a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" />,
@@ -98,6 +100,13 @@ const P: Record<IconName, ReactElement> = {
     </>
   ),
   refresh: <path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" />,
+  gear: (
+    <>
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" />
+    </>
+  ),
+  wifi: <path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.6a5 5 0 0 1 6.8 0M12 19.2h.01" />,
   clear: (
     <>
       <circle cx="12" cy="12" r="4.2" />

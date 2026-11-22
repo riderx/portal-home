@@ -1,3 +1,4 @@
+import { SystemMenu } from "./screens/System";
 import { Component, type ReactNode } from "react";
 import { logger } from "./lib/logger";
 import { useStore } from "./lib/store";
@@ -42,6 +43,8 @@ function Main() {
       return <Admin />;
     case "setup":
       return <Setup />;
+    case "system":
+      return <SystemMenu />;
     default:
       return <Home />;
   }
