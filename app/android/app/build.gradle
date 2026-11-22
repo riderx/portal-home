@@ -15,7 +15,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Bump versionCode for every APK you publish with PUT /api/admin/apk.
         versionCode 10
-        versionName "1.0.0"
+        // = package.json version: Capgo compares it to detect a native update and drop older downloaded bundles.
+        versionName new groovy.json.JsonSlurper().parse(file("../../package.json")).version
         // PortalNative plugin API level; the web layer compares it with state.minNativeVersion.
         buildConfigField "int", "NATIVE_VERSION", "4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

@@ -23,7 +23,7 @@ export async function createOutgoingCall(env: Env, origin: string, contactId: st
     await sendTelegram(
       env,
       contact.telegram_chat_id,
-      `📞 ${s.grandpaName} is calling you! Tap to join the video call:\n${roomUrl(origin, room, contact.name, "family")}`,
+      `📞 ${s.grandpaName} vous appelle ! Touchez le lien pour rejoindre l'appel vidéo :\n${roomUrl(origin, room, contact.name, "family")}`,
     );
   }
   return { callId, contactName: contact.name, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa") };

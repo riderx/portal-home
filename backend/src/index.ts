@@ -6,7 +6,7 @@ import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
 import { addReminder, deleteReminder, listReminders, pruneOnceReminders } from "./reminders";
-import { familyInvite, handleTelegram } from "./telegram";
+import { familyInvite, handleTelegram, setupBot } from "./telegram";
 import { adminCommand, adminQueue, adminStatus, agentPoll, agentResult, requireAdmin } from "./agent";
 import { portalPage } from "./pages/portal";
 import { corsHeaders, html, HttpError, json, newId, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
@@ -127,6 +127,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
         .run();
       return json({ id });
     }
+    if (m === "POST" && path === "/api/admin/telegram/setup") return json({ status: await setupBot(env) });
     if (m === "GET" && path === "/api/admin/screenshot") {
       const obj = await env.PHOTOS.get("screenshots/latest.jpg");
       if (!obj) throw new HttpError(404, "no screenshot yet");

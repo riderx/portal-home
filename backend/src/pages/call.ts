@@ -18,8 +18,8 @@ export const callPage = (room: string) => `<!doctype html>
 <body>
 <video id="remote" autoplay playsinline></video>
 <video id="local" autoplay playsinline muted></video>
-<div id="status">Connecting…</div>
-<div id="bar"><button id="mute">Mute</button><button id="cam">Camera off</button><button id="hang">Hang up</button></div>
+<div id="status">Connexion…</div>
+<div id="bar"><button id="mute">Micro</button><button id="cam">Caméra</button><button id="hang">Raccrocher</button></div>
 <script>
 const params = new URLSearchParams(location.search);
 const role = params.get("role") || "family";
@@ -44,7 +44,7 @@ async function start() {
   pc.ontrack = (e) => { document.getElementById("remote").srcObject = e.streams[0]; say(""); };
   pc.onicecandidate = (e) => e.candidate && send({ type: "ice", candidate: e.candidate });
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "failed") { say("Connection lost, retrying…"); pc.restartIce(); }
+    if (pc.connectionState === "failed") { say("Connexion perdue, nouvelle tentative…"); pc.restartIce(); }
   };
   pc.onnegotiationneeded = async () => {
     try { makingOffer = true; await pc.setLocalDescription(); send({ type: "offer", sdp: pc.localDescription }); }
@@ -55,9 +55,9 @@ async function start() {
   ws = new WebSocket(proto + "://" + location.host + "/call/${room}/ws");
   ws.onmessage = async (ev) => {
     const m = JSON.parse(ev.data);
-    if (m.type === "welcome") say(m.peers ? "Connecting…" : "Calling… waiting for the other person");
-    else if (m.type === "peer-joined") { say("Connecting…"); pc.onnegotiationneeded(); }
-    else if (m.type === "peer-left" || m.type === "bye") { say("Call ended"); finish(false); }
+    if (m.type === "welcome") say(m.peers ? "Connexion…" : "Appel en cours… en attente de l'autre personne");
+    else if (m.type === "peer-joined") { say("Connexion…"); pc.onnegotiationneeded(); }
+    else if (m.type === "peer-left" || m.type === "bye") { say("Appel terminé"); finish(false); }
     else if (m.type === "offer") {
       const collision = makingOffer || pc.signalingState !== "stable";
       if (collision && !polite) return;
@@ -67,7 +67,7 @@ async function start() {
     } else if (m.type === "answer") await pc.setRemoteDescription(m.sdp);
     else if (m.type === "ice") { try { await pc.addIceCandidate(m.candidate); } catch {} }
   };
-  ws.onclose = () => { if (!ended) { say("Disconnected"); setTimeout(() => { if (!ended) { say("Call ended"); finish(false); } }, 10000); } };
+  ws.onclose = () => { if (!ended) { say("Connexion perdue…"); setTimeout(() => { if (!ended) { say("Appel terminé"); finish(false); } }, 10000); } };
 }
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 function finish(notify) {
@@ -78,7 +78,7 @@ function finish(notify) {
   // The Portal app shows this page in an iframe: tell it the call is over so its call screen closes.
   try { window.parent !== window && window.parent.postMessage({ type: "portal-call-ended" }, "*"); } catch {}
 }
-window.hangUp = () => { say("Call ended"); finish(true); };
+window.hangUp = () => { say("Appel terminé"); finish(true); };
 document.getElementById("hang").onclick = window.hangUp;
 document.getElementById("mute").onclick = (e) => {
   const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Mute" : "Unmute";

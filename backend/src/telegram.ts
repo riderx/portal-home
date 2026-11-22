@@ -28,6 +28,35 @@ export async function familyInvite(env: Env) {
   return bot ? { bot, code: env.FAMILY_PASSCODE, url: `https://t.me/${bot}?start=${encodeURIComponent(env.FAMILY_PASSCODE)}` } : null;
 }
 
+/** French command menu + description for the family bot (POST /api/admin/telegram/setup). */
+export async function setupBot(env: Env) {
+  const name = settings(env).grandpaName;
+  const out = await Promise.all([
+    api(env, "setMyCommands", {
+      commands: [
+        { command: "call", description: `Appel vidéo avec ${name}` },
+        { command: "remind", description: "Ajouter un rappel : /remind 08:00 texte" },
+        { command: "reminders", description: "Voir les rappels" },
+        { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
+      ],
+      language_code: "fr",
+    }),
+    api(env, "setMyCommands", {
+      commands: [
+        { command: "call", description: `Appel vidéo avec ${name}` },
+        { command: "remind", description: "Ajouter un rappel : /remind 08:00 texte" },
+        { command: "reminders", description: "Voir les rappels" },
+        { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
+      ],
+    }),
+    api(env, "setMyDescription", {
+      description: `Le Portal de ${name}. Envoyez des photos et des messages : ils s'affichent chez lui. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
+    }),
+    api(env, "setMyShortDescription", { short_description: `Photos, messages et alertes du Portal de ${name}` }),
+  ]);
+  return out.map((r) => r.status);
+}
+
 export async function sendTelegram(env: Env, chatId: string, text: string) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   const res = await api(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
@@ -97,7 +126,7 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   if (text.startsWith("/join")) {
     // /join <passcode> <Name> [relation…]
     const [, code, name, ...rel] = text.split(/\s+/);
-    if (!safeEqual(code, env.FAMILY_PASSCODE) || !name) return reply("Usage: /join <family passcode> <YourName> [relation]");
+    if (!safeEqual(code, env.FAMILY_PASSCODE) || !name) return reply("Pour rejoindre : /join <code famille> <VotrePrénom> [lien, ex. petite-fille]");
     const relation = rel.join(" ") || null;
     if (contact) {
       await env.DB.prepare("UPDATE contacts SET name=?1, relation=?2 WHERE id=?3").bind(name, relation, contact.id).run();
@@ -107,13 +136,14 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
         .run();
     }
     return reply(
-      `Welcome ${name}! You're now in ${s.grandpaName}'s contacts.\n` +
-        `• Send photos → they appear on the frame\n• Send text → shown as a note\n• /call → video call ${s.grandpaName}\n` +
-        `• /photo (send with a photo caption "/photo") → set your contact picture\n• /remind 08:00 Take pills · /reminders · /forget <id>`,
+      `Bienvenue ${name} ! Vous faites partie des contacts de ${s.grandpaName}.\n` +
+        `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n• /call → appel vidéo avec ${s.grandpaName}\n` +
+        `• Photo avec la légende « /photo » → devient votre photo de contact\n• /remind 08:00 Prendre les comprimés · /reminders · /forget <numéro>\n` +
+        `• Vous recevrez ici les alertes du Portal (médicament oublié, s'il ne se sent pas bien…)`,
     );
   }
 
-  if (!contact) return reply("Hi! Ask the family for the passcode and send: /join <passcode> <YourName>");
+  if (!contact) return reply("Bonjour ! Scannez le QR code affiché sur le Portal (dites « Bonjour portail, montre le code famille »), ou envoyez : /join <code famille> <VotrePrénom>");
 
   const largestPhoto = msg.photo?.at(-1)?.file_id;
   const imageDoc = msg.document?.mime_type?.startsWith("image/") ? msg.document.file_id : undefined;
@@ -121,12 +151,12 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
 
   if (fileId) {
     const bytes = await downloadFile(env, fileId);
-    if (!bytes) return reply("Sorry, I couldn't download that photo.");
+    if (!bytes) return reply("Désolé, je n'ai pas pu récupérer cette photo.");
     if ((msg.caption ?? "").trim() === "/photo") {
       const key = `contacts/${contact.id}`;
       await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: msg.document?.mime_type ?? "image/jpeg" } });
       await env.DB.prepare("UPDATE contacts SET photo_r2_key=?1 WHERE id=?2").bind(key, contact.id).run();
-      return reply("Contact picture updated ✅");
+      return reply("Photo de contact mise à jour ✅");
     }
     await storePhoto(env, ctx, {
       bytes,
@@ -135,30 +165,30 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
       sender: contact.name,
       text: msg.caption ?? null,
     });
-    return reply(`📸 Sent to ${s.grandpaName}'s frame.`);
+    return reply(`📸 Envoyée sur le Portal de ${s.grandpaName}.`);
   }
 
   if (text === "/call") {
     const { familyUrl } = await createIncomingCall(env, origin, contact.name);
-    return reply(`📞 Ringing ${s.grandpaName}… Join here: ${familyUrl}`);
+    return reply(`📞 Ça sonne chez ${s.grandpaName}… Rejoignez l'appel ici : ${familyUrl}`);
   }
   if (text.startsWith("/remind")) {
     const m = text.match(/^\/remind\s+(\d{1,2}):(\d{2})\s+(.+)$/);
-    if (!m) return reply("Usage: /remind 08:00 Take your blood pressure pill");
+    if (!m) return reply("Exemple : /remind 08:00 Prendre le comprimé pour la tension");
     const r = await addReminder(env, { time: `${m[1].padStart(2, "0")}:${m[2]}`, days: "daily", text: m[3], createdBy: contact.name });
-    return reply(`⏰ Reminder ${r.id} set for ${r.time} every day.`);
+    return reply(`⏰ Rappel ${r.id} programmé à ${r.time} tous les jours.`);
   }
   if (text === "/reminders") {
     const list = await listReminders(env);
-    return reply(list.length ? list.map((r) => `${r.id} · ${r.time} (${r.days}) ${r.text}`).join("\n") : "No reminders.");
+    return reply(list.length ? list.map((r) => `${r.id} · ${r.time} (${r.days}) ${r.text}`).join("\n") : "Aucun rappel.");
   }
   if (text.startsWith("/forget")) {
     const id = text.split(/\s+/)[1];
-    return reply((await deleteReminder(env, id)) ? "Deleted." : "No reminder with that id.");
+    return reply((await deleteReminder(env, id)) ? "Supprimé." : "Aucun rappel avec ce numéro.");
   }
-  if (text.startsWith("/")) return reply("Commands: /call, /remind 08:00 text, /reminders, /forget <id>");
+  if (text.startsWith("/")) return reply("Commandes : /call (appeler), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
   if (text) {
     await storeNote(env, contact.name, text, "telegram");
-    return reply(`💬 Your note is on ${s.grandpaName}'s frame.`);
+    return reply(`💬 Votre message s'affiche sur le Portal de ${s.grandpaName}.`);
   }
 }
