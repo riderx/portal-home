@@ -1,0 +1,23 @@
+# secrets — never commit
+.secrets/
+.dev.vars
+*.keystore
+*.jks
+tools/windows-remote.ps1
+
+# deps / build
+node_modules/
+.wrangler/
+dist/
+build/
+.gradle/
+*.apk
+*.aab
+local.properties
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.idea/
+*.iml

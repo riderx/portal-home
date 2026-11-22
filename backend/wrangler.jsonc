@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "portal-hub",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "ai": { "binding": "AI" },
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "portal-hub-photos" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "portal-hub", "database_id": "fec0bf1c-fea7-4311-beea-15bd35ed4b67" }],
+  "durable_objects": { "bindings": [{ "name": "CALL_ROOM", "class_name": "CallRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CallRoom"] }],
+  "vars": {
+    "GRANDPA_NAME": "Papy",
+    "LANGUAGE": "fr",
+    "CITY": "Paris",
+    "LAT": "48.8566",
+    "LON": "2.3522",
+    "TIMEZONE": "Europe/Paris",
+    "WAKE_WORD": "",
+    "GOOGLE_ALBUM_URLS": ""
+  }
+  // Secrets (wrangler secret put …): ANTHROPIC_API_KEY, DEVICE_TOKEN, FAMILY_PASSCODE, SIGNING_KEY,
+  // TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, optional TURN_KEY_ID + TURN_API_TOKEN
+}

@@ -1,0 +1,137 @@
+import { useEffect, useRef } from "react";
+import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
+import { startListening } from "../lib/assistant";
+import { titleCase, useT, locale } from "../lib/i18n";
+import { getState, go, setState, useStore } from "../lib/store";
+import { formatDate, hhmm, zonedParts } from "../lib/time";
+import { kindOf, weatherLabel } from "../lib/weather";
+import { SlideLayers, useSlideshow } from "./Slideshow";
+
+const DOCK_MS = 20000;
+const ADMIN_HOLD_MS = 5000;
+
+export function Clock({ onAdmin, compact }: { onAdmin?: () => void; compact?: boolean }) {
+  const now = useStore((s) => s.now);
+  const tz = useStore((s) => s.settings.timezone);
+  useStore((s) => s.settings.language);
+  const weather = useStore((s) => s.weather);
+  const T = useT();
+  const hold = useRef<number | null>(null);
+  const p = zonedParts(now, tz);
+  const start = () => {
+    if (!onAdmin) return;
+    cancel();
+    hold.current = window.setTimeout(onAdmin, ADMIN_HOLD_MS);
+  };
+  const cancel = () => {
+    if (hold.current != null) clearTimeout(hold.current);
+    hold.current = null;
+  };
+  return (
+    <div className={`clock-block ${compact ? "is-compact" : ""}`}>
+      <div
+        className="clock"
+        onPointerDown={start}
+        onPointerUp={cancel}
+        onPointerLeave={cancel}
+        onPointerCancel={cancel}
+        onTouchStart={start}
+        onTouchEnd={cancel}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {hhmm(p)}
+      </div>
+      <div className="clock-date">{formatDate(now, tz, locale())}</div>
+      {weather && (
+        <div className="clock-weather">
+          <Icon name={kindOf(weather.code) === "clear" && !weather.isDay ? "clearNight" : kindOf(weather.code)} className="weather-icon" />
+          <span className="weather-temp">{Math.round(weather.temp)}°</span>
+          <span className="weather-label">
+            {weatherLabel(weather)}
+            <span className="weather-minmax"> · {T.minMax(Math.round(weather.min), Math.round(weather.max))}</span>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Home() {
+  const T = useT();
+  const feed = useStore((s) => s.feed);
+  const dock = useStore((s) => s.dockVisible);
+  const online = useStore((s) => s.online);
+  const wakeWord = useStore((s) => s.settings.wakeWord);
+  const name = useStore((s) => s.settings.grandpaName);
+  const voiceWake = useStore((s) => (s.voice ? s.voice.wake : "missing"));
+  const isNativeVoice = useStore((s) => s.nativeVersion > 0);
+  const overlay = useStore((s) => !!(s.call || s.incoming || s.assistant || s.reminderAlert));
+  const show = useSlideshow(feed, { paused: overlay });
+  const dockTimer = useRef<number | null>(null);
+
+  const armDock = () => {
+    if (dockTimer.current != null) clearTimeout(dockTimer.current);
+    dockTimer.current = window.setTimeout(() => setState({ dockVisible: false }), DOCK_MS);
+  };
+  useEffect(() => {
+    if (dock) armDock();
+    return () => {
+      if (dockTimer.current != null) clearTimeout(dockTimer.current);
+    };
+  }, [dock]);
+
+  // Any touch while the dock is open restarts its timer (nothing vanishes under his finger).
+  const onSurface = () => {
+    if (!getState().dockVisible) setState({ dockVisible: true });
+    armDock();
+  };
+
+  const cur = show.current;
+  const caption = cur && cur.item.kind === "photo" ? cur.item.caption : null;
+  const sender = cur ? cur.item.sender : null;
+  const canWake = voiceWake === "ready" || !isNativeVoice;
+
+  return (
+    <div className="screen home" onPointerDown={onSurface} onClick={onSurface}>
+      <SlideLayers layers={show.layers} front={show.front} slideSeconds={show.slideSeconds} />
+      {show.empty && (
+        <div className="home-empty">
+          <p className="home-empty-title">{T.welcome(name)}</p>
+          <p className="home-empty-sub">{T.noPhotos}</p>
+        </div>
+      )}
+      <div className="shade-top" />
+      <div className={`shade-bottom ${dock ? "is-dock" : ""}`} />
+      <Clock onAdmin={() => go("admin")} />
+      {!online && (
+        <div className="status-chip" role="status">
+          <Icon name="wifiOff" /> {T.offline}
+        </div>
+      )}
+
+      {cur && !dock && (
+        <div className="caption-block">
+          {cur.memoryYears > 0 && <div className="pill pill-memory">{T.yearsAgo(cur.memoryYears)}</div>}
+          {cur.isNew && cur.memoryYears === 0 && <div className="pill pill-new">{T.newPhoto}</div>}
+          {caption && <p className="caption">{caption}</p>}
+          {sender && cur.item.kind === "photo" && <p className="caption-from">{T.from(sender)}</p>}
+        </div>
+      )}
+
+      {dock && (
+        <div className="dock-wrap" onPointerDown={(e) => { e.stopPropagation(); armDock(); }} onClick={(e) => e.stopPropagation()}>
+          <p className="dock-hint">
+            <Icon name="mic" /> {canWake ? T.hint(titleCase(wakeWord || "bonjour portail")) : T.hintNoVoice}
+          </p>
+          <nav className="dock">
+            <Button vertical tone="accent" icon="phone" label={T.call} onPress={() => go("contacts")} />
+            <Button vertical tone="neutral" icon="photos" label={T.photos} onPress={() => go("photos", { photosSender: null })} />
+            <Button vertical tone="neutral" icon="mic" label={T.talk} onPress={() => { setState({ dockVisible: false }); void startListening(); }} />
+            <Button vertical tone="neutral" icon="bell" label={T.reminders} onPress={() => go("reminders")} />
+          </nav>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+# TLS for the Portal websocket (wss://BRIDGE_DOMAIN/portal). Used by `docker compose --profile tls up -d`.
+# Caddy obtains a Let's Encrypt certificate automatically (ports 80 and 443 must be reachable).
+{$BRIDGE_DOMAIN} {
+	encode gzip
+	reverse_proxy 127.0.0.1:{$PORT:8080}
+}
