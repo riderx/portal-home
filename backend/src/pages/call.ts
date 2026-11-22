@@ -15,11 +15,15 @@ export const callPage = (room: string) => `<!doctype html>
   button { border:0; border-radius:999px; font-size:clamp(15px,4vw,22px); padding:12px 20px; color:#fff; background:#ffffff26; }
   #hang { background:#d92d20; font-weight:700; padding:12px 28px; }
   @media (max-width: 600px) { #local { width:30vw; bottom:96px; } }
+  #sound { display:none; position:fixed; top:calc(16px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+           background:#f29b4b; color:#111; font-weight:700; font-size:clamp(17px,4.5vw,24px); padding:14px 26px; z-index:5; }
   body.grandpa #bar { display:none; } /* Portal shows its own native hang-up button */
 </style></head>
 <body>
 <video id="remote" autoplay playsinline poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
 <video id="local" autoplay playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+<audio id="remoteAudio" autoplay playsinline></audio>
+<button id="sound" type="button">🔊 Touchez pour le son</button>
 <div id="status">Connexion…</div>
 <div id="bar"><button id="mute">Micro</button><button id="cam">Caméra</button><button id="hang">Raccrocher</button></div>
 <script>
@@ -52,11 +56,21 @@ async function start() {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
   } catch (e) { say("Caméra ou micro bloqués : " + e.message); return; }
-  document.getElementById("local").srcObject = localStream;
+  const localEl = document.getElementById("local");
+  localEl.srcObject = localStream;
+  localEl.play().catch(() => {}); // muted: always allowed, shows your own camera right away
 
   pc = new RTCPeerConnection({ iceServers: ice.iceServers, iceTransportPolicy: forceRelay ? "relay" : "all" });
   localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-  pc.ontrack = (e) => { document.getElementById("remote").srcObject = e.streams[0]; say(""); };
+  pc.ontrack = (e) => {
+    const stream = e.streams[0];
+    // Video plays muted (browsers always allow that, so it starts with no tap); sound goes through <audio>.
+    const v = document.getElementById("remote");
+    if (v.srcObject !== stream) { v.srcObject = stream; v.muted = true; v.play().catch(() => {}); }
+    const a = document.getElementById("remoteAudio");
+    if (a.srcObject !== stream) { a.srcObject = stream; playSound(); }
+    say("");
+  };
   pc.onicecandidate = (e) => e.candidate && send({ type: "ice", candidate: e.candidate });
   pc.onconnectionstatechange = () => {
     window.__state = pc.connectionState;
@@ -87,6 +101,14 @@ async function start() {
   };
   ws.onclose = () => { if (!ended) { say("Connexion perdue…"); setTimeout(() => { if (!ended) { say("Appel terminé"); finish(false); } }, 10000); } };
 }
+// Phones may refuse sound until a tap: then show one big button, and any tap anywhere enables it.
+function playSound() {
+  const a = document.getElementById("remoteAudio"), btn = document.getElementById("sound");
+  a.play().then(() => { btn.style.display = "none"; }).catch(() => { btn.style.display = "block"; });
+}
+document.getElementById("sound").onclick = playSound;
+document.addEventListener("click", () => { if (document.getElementById("remoteAudio").paused) playSound(); }, true);
+
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 function finish(notify) {
   if (ended) return; ended = true;
