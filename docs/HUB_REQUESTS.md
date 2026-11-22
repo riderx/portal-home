@@ -7,11 +7,19 @@ Things the Portal app needs from `backend/`. The app owner does not edit `backen
 1. **Assistant latency.** `POST /api/device/assistant` takes ~6.7 s for "Quelle heure est-il ?" (measured
    2026-11-22 from a Mac, `wantAudio=false`). Grandpa waits on a "Je réfléchis…" screen meanwhile. Please aim for
    < 3 s for simple questions: a faster model for the first turn, a shorter system prompt, or streaming.
-2. **Placeholder location.** `settings.city/lat/lon` default to Paris. The assistant tells grandpa the weather "à Paris".
-   Defaults should be empty (the app then hides the city), and the real values set with `PATCH /api/admin/settings`.
+2. **Auto-detect location from the network (user request).** `settings.city/lat/lon/timezone` default to Paris, so the
+   assistant tells grandpa the weather "à Paris". Instead, when an admin has not set them explicitly, fill them from the
+   Portal's own requests: Cloudflare gives `request.cf.city`, `latitude`, `longitude`, `timezone` on every
+   `GET /api/device/state`. Store the last values seen and return them in `settings`. Keep an admin override with `PATCH /api/admin/settings`.
 3. **Noisy transcripts.** In a room with other people talking, an utterance can run to the 12 s cap and include
    unrelated speech ("Quel temps fait-il demain ? Ils m'ont vu là-bas…"). The assistant handled it, but please keep the
    system prompt telling Claude to answer only the first clear request in the transcript.
+4. **Google Photos albums managed at runtime (user request).** Grandpa's frame should show several Google Photos shared
+   albums. `syncGoogleAlbums` already handles several links, but reads them from the `GOOGLE_ALBUM_URLS` var, which needs a
+   redeploy to change. Please also read a D1 setting (e.g. `settings.googleAlbumUrls: string[]`) editable with
+   `PATCH /api/admin/settings`, and run a sync right after it changes. **Editable from the family web page** (add / remove
+   album links, show each album's title, photo count and last sync error) **and over MCP** (list / add / remove album
+   links, trigger a sync). First album: `https://photos.app.goo.gl/example-album` (public, resolves to a shared album).
 
 ## Done
 
