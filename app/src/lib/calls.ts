@@ -306,6 +306,16 @@ async function createPeerAndOffer(callId: string, video: boolean) {
     if (st === "failed" && pc === peer) {
       bridge.send({ type: "hangup", callId });
       endCall("failed");
+    } else if (st === "disconnected" && pc === peer) {
+      // The other side vanished (hung up without a message, network drop): give it 10 s to come back.
+      window.setTimeout(() => {
+        if (pc === peer && (peer.iceConnectionState === "disconnected" || peer.iceConnectionState === "failed")) {
+          bridge.send({ type: "hangup", callId });
+          endCall("ended");
+        }
+      }, 10000);
+    } else if (st === "closed" && pc === peer) {
+      endCall("ended");
     }
   };
   try {
@@ -427,4 +437,18 @@ export function __setMockStreams(l: MediaStream | null, r: MediaStream | null) {
   localStream = l;
   remoteStream = r;
   mediaChanged();
+}
+
+// Web-room calls run in an iframe (hub /call/:room page): it posts "portal-call-ended" when the other
+// person hangs up or the connection is lost, so the call screen closes by itself (after 8 s).
+if (typeof window !== "undefined") {
+  window.addEventListener("message", (ev) => {
+    const d = ev.data as { type?: string } | null;
+    if (!d || d.type !== "portal-call-ended") return;
+    const c = getState().call;
+    if (c && c.roomUrl && c.phase !== "ended") {
+      if (c.callId) void hub.webCallStatus(c.callId, "ended").catch(() => {});
+      endCall("ended");
+    }
+  });
 }

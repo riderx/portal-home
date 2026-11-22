@@ -67,7 +67,7 @@ async function start() {
     } else if (m.type === "answer") await pc.setRemoteDescription(m.sdp);
     else if (m.type === "ice") { try { await pc.addIceCandidate(m.candidate); } catch {} }
   };
-  ws.onclose = () => { if (!ended) say("Disconnected"); };
+  ws.onclose = () => { if (!ended) { say("Disconnected"); setTimeout(() => { if (!ended) { say("Call ended"); finish(false); } }, 10000); } };
 }
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 function finish(notify) {
@@ -75,6 +75,8 @@ function finish(notify) {
   if (notify) send({ type: "bye" });
   try { localStream && localStream.getTracks().forEach(t => t.stop()); pc && pc.close(); ws && ws.close(); } catch {}
   if (window.PortalBridge) window.PortalBridge.onCallEnded();
+  // The Portal app shows this page in an iframe: tell it the call is over so its call screen closes.
+  try { window.parent !== window && window.parent.postMessage({ type: "portal-call-ended" }, "*"); } catch {}
 }
 window.hangUp = () => { say("Call ended"); finish(true); };
 document.getElementById("hang").onclick = window.hangUp;
