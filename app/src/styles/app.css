@@ -1835,3 +1835,75 @@ img {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+.card-qr {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding-top: 0.5em;
+}
+.card-qr svg {
+  height: 100%;
+  max-height: 460px;
+  width: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+}
+.status-chip.is-tappable {
+  cursor: pointer;
+}
+
+/* weekly weather v2: no bars, aligned rows, bigger numbers */
+.card-week {
+  align-items: center;
+}
+.card-day {
+  justify-content: center;
+}
+.card-day .card-day-icon {
+  width: 3em;
+  height: 3em;
+}
+.card-day-max {
+  font-size: var(--fs-title);
+}
+.card-day-min {
+  font-size: var(--fs-body);
+}
+.card-day-rain {
+  font-size: var(--fs-small);
+  min-height: 1.3em;
+}
+.card-week .card-day-name {
+  font-size: var(--fs-body);
+}
+.card-week .card-day-icon {
+  width: 4em;
+  height: 4em;
+}
+.card-week .card-day-max {
+  font-size: calc(var(--fs-huge) * 0.75);
+  line-height: 1.1;
+}
+.card-week .card-day-min {
+  font-size: var(--fs-title);
+}
+.card-week .card-day-rain {
+  font-size: var(--fs-body);
+}
+.assistant.has-card {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); /* columns never grow past the screen */
+}
+.card-week .card-day-icon {
+  width: 3.2em;
+  height: 3.2em;
+}
+.card-week .card-day {
+  overflow: hidden;
+}
+.card-week .card-day-icon {
+  width: 2.8em;
+  height: 2.8em;
+}

@@ -1,4 +1,5 @@
 // Hidden admin screen: hold the clock for 5 s, then PIN (settings.adminPin, default 1234).
+import { openSystemSettings, showFamilyInvite } from "../lib/assistant";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../components/Button";
 import { startListening } from "../lib/assistant";
@@ -133,6 +134,9 @@ function AdminPanel() {
         </section>
       </div>
       <nav className="admin-actions">
+        <Button label="Wi-Fi" icon="wifiOff" onPress={() => void openSystemSettings("wifi")} />
+        <Button label="Réglages" icon="refresh" onPress={() => void openSystemSettings("all")} />
+        <Button label="Code famille" icon="phone" onPress={() => { go("home"); showFamilyInvite(); }} />
         <Button label="Test réveil" icon="mic" onPress={() => void run("Écoute", async () => { go("home"); await startListening(); })} />
         <Button label="Test sonnerie" icon="bell" onPress={() => void run("Sonnerie", async () => { startRingtone(); await new Promise((r) => setTimeout(r, 4000)); stopRingtone(); })} />
         <Button label="Test voix" icon="speaker" onPress={() => void run("Voix", () => PortalNative.speak({ text: lang === "en" ? "Hello, this is a test of my voice." : "Bonjour, ceci est un essai de ma voix.", language: lang }))} />

@@ -6,7 +6,7 @@ import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
-import { handleTelegram } from "./telegram";
+import { familyInvite, handleTelegram } from "./telegram";
 import { adminCommand, adminQueue, adminStatus, agentPoll, agentResult, requireAdmin } from "./agent";
 import { portalPage } from "./pages/portal";
 import { corsHeaders, html, HttpError, json, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
@@ -43,6 +43,8 @@ async function deviceState(env: Env, origin: string) {
     reminders,
     events: events.results.map((e) => ({ id: e.id, type: e.type, createdAt: e.created_at, ...JSON.parse(e.payload) })),
     feedVersion: Number(fv?.value ?? 0),
+    // For the "join the family" QR code on the Portal (device is trusted: it holds the device token).
+    invite: await familyInvite(env),
   };
 }
 

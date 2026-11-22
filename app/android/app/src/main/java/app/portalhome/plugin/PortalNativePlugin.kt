@@ -71,6 +71,29 @@ class PortalNativePlugin : Plugin() {
             .put("versionCode", if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode))
     }
 
+    /** Opens Android/Meta system settings (Wi-Fi, or everything). Back returns to the home screen. */
+    @PluginMethod
+    fun openSettings(call: PluginCall) {
+        val action = when (call.getString("what", "wifi")) {
+            "all" -> Settings.ACTION_SETTINGS
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "sound" -> Settings.ACTION_SOUND_SETTINGS
+            "display" -> Settings.ACTION_DISPLAY_SETTINGS
+            else -> Settings.ACTION_WIFI_SETTINGS
+        }
+        try {
+            context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            call.resolve()
+        } catch (e: Exception) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                call.resolve()
+            } catch (e2: Exception) {
+                call.reject(e2.message ?: e2.toString())
+            }
+        }
+    }
+
     /** Wi-Fi positioning (see [WifiLocator]). Rejects with "no_key", "no_access_points" or "google_<code>: …". */
     @PluginMethod
     fun wifiLocate(call: PluginCall) {

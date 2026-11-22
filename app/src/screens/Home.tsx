@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
-import { startListening } from "../lib/assistant";
+import { openSystemSettings, startListening } from "../lib/assistant";
 import { titleCase, useT, locale } from "../lib/i18n";
 import { getState, go, setState, useStore } from "../lib/store";
 import { formatDate, hhmm, zonedParts } from "../lib/time";
@@ -120,7 +120,15 @@ export function Home() {
       <div className={`shade-bottom ${dock ? "is-dock" : ""}`} />
       <Clock onAdmin={() => go("admin")} />
       {!online && (
-        <div className="status-chip" role="status">
+        <div
+          className="status-chip is-tappable"
+          role="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            void openSystemSettings("wifi"); // no internet → no voice: Wi-Fi must be one tap away
+          }}
+        >
           <Icon name="wifiOff" /> {T.offline}
         </div>
       )}

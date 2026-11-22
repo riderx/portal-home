@@ -6,7 +6,7 @@ import { createOutgoingCall } from "./calls";
 import { recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, signedUrl, toBase64 } from "./util";
-import { sendTelegram } from "./telegram";
+import { familyInvite, sendTelegram } from "./telegram";
 
 type Action =
   | { type: "start_call"; callId: string; contactName: string; roomUrl: string }
@@ -17,11 +17,12 @@ type Action =
   | { type: "end_call" }
   | { type: "reminders_changed" }
   | { type: "show_card"; card: Card }
-  | { type: "settings_changed" };
+  | { type: "settings_changed" }
+  | { type: "open_settings"; what: string };
 
 /** A visual shown next to the spoken reply on the Portal (rendered by the app, see app/src/screens/Card.tsx). */
 interface Card {
-  kind: "weather_week" | "weather_today" | "list" | "chart" | "big_number" | "text";
+  kind: "weather_week" | "weather_today" | "list" | "chart" | "big_number" | "text" | "invite";
   title: string;
   subtitle: string | null;
   items: { label: string; value: string | null; detail: string | null }[] | null;
@@ -159,6 +160,23 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       "the postcode or region if they said it, to find the right town.",
     strict: true,
     input_schema: obj({ town: { type: "string" }, region: { type: ["string", "null"] } }),
+  },
+  {
+    name: "show_family_invite",
+    description:
+      "Show on screen the QR code and family code that lets a relative join the family on Telegram (@ the Portal's bot): " +
+      "they scan it with their phone and are in. Use when someone asks for the family code / passcode / how to join / " +
+      "how to send photos to the Portal.",
+    strict: true,
+    input_schema: obj({}),
+  },
+  {
+    name: "open_settings",
+    description:
+      "Open the device's system settings on screen: what='wifi' (change or reconnect the Wi-Fi network), 'bluetooth', " +
+      "'sound', 'display', or 'all'. Tell them the settings are open and that the round arrow / back gesture brings them home.",
+    strict: true,
+    input_schema: obj({ what: { type: "string", enum: ["wifi", "all", "bluetooth", "sound", "display"] } }),
   },
   {
     name: "set_name",
@@ -346,6 +364,19 @@ async function runTool(
       const who = settings(env).grandpaName;
       await Promise.all(results.map((r) => sendTelegram(env, r.chat, `${icon} Portal de ${who} : ${message}`)));
       return `Sent to ${results.length} family member(s).`;
+    }
+    case "show_family_invite": {
+      const inv = await familyInvite(env);
+      if (!inv) return "The family bot is not set up yet.";
+      actions.push({
+        type: "show_card",
+        card: { kind: "invite", title: "Rejoindre la famille", subtitle: `@${inv.bot} · code ${inv.code}`, items: null, points: null, unit: null, value: inv.url },
+      });
+      return `Shown. The code is ${inv.code}; scanning the QR code opens @${inv.bot} on Telegram and joins in one tap.`;
+    }
+    case "open_settings": {
+      actions.push({ type: "open_settings", what: String(input.what || "wifi") });
+      return "Settings opened on screen.";
     }
     case "set_location": {
       const town = String(input.town ?? "").trim();

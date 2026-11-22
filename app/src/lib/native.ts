@@ -84,6 +84,8 @@ export interface TranscriptEvent {
 export interface PortalNativePlugin {
   getInfo(): Promise<{ nativeVersion: number; versionName: string; versionCode: number }>;
   getProvisioning(): Promise<Provisioning>;
+  /** Native 3+: open Wi-Fi / system settings. */
+  openSettings?(o: { what: "wifi" | "all" | "bluetooth" | "sound" | "display" }): Promise<void>;
   /** Native 2+: Wi-Fi positioning through Google (key in device prefs). */
   wifiLocate?(): Promise<{ lat: number; lon: number; accuracy: number; aps: number }>;
   setProvisioning(p: Provisioning): Promise<void>;

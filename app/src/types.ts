@@ -69,6 +69,8 @@ export interface DeviceState {
   feedVersion: number;
   minNativeVersion: number;
   apk: { versionCode: number; url: string } | null;
+  /** Join-the-family link for the QR code (t.me/<bot>?start=<code>). */
+  invite?: { bot: string; code: string; url: string } | null;
 }
 
 export interface FeedItem {
@@ -99,11 +101,12 @@ export type AssistantAction =
   | { type: "answer_call" }
   | { type: "reminders_changed" }
   | { type: "show_card"; card: Card }
-  | { type: "settings_changed" };
+  | { type: "settings_changed" }
+  | { type: "open_settings"; what: "wifi" | "all" | "bluetooth" | "sound" | "display" };
 
 /** Visual card from the assistant's show_card tool (backend/src/assistant.ts). */
 export interface Card {
-  kind: "weather_week" | "weather_today" | "list" | "chart" | "big_number" | "text";
+  kind: "weather_week" | "weather_today" | "list" | "chart" | "big_number" | "text" | "invite";
   title: string;
   subtitle: string | null;
   items: { label: string; value: string | null; detail: string | null }[] | null;

@@ -232,6 +232,13 @@ export function runAction(a: AssistantAction) {
       break;
     case "show_card":
       break; // shown with the reply (handleResponse)
+    case "open_settings":
+      // Let him hear the confirmation, then open the system screen (Back returns home).
+      window.setTimeout(() => {
+        closeAssistant();
+        void openSystemSettings(a.what);
+      }, 2500);
+      break;
   }
 }
 
@@ -317,4 +324,34 @@ function base64ToBlob(b64: string, type: string): Blob {
   const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return new Blob([arr], { type });
+}
+
+/** Wi-Fi / system settings (native 3+; Meta's Settings app handles these screens on the Portal). */
+export async function openSystemSettings(what: "wifi" | "all" | "bluetooth" | "sound" | "display" = "wifi") {
+  try {
+    await PortalNative.openSettings!({ what });
+  } catch (e) {
+    logger.warn("openSettings failed", String(e));
+  }
+}
+
+/** Show the "join the family" QR code (admin screen, or when asked by voice). */
+export function showFamilyInvite() {
+  const inv = getState().invite;
+  if (!inv) return;
+  clearCloseTimer();
+  busyToken++;
+  setState({
+    assistant: {
+      phase: "speaking",
+      partial: "",
+      transcript: "",
+      reply: "Scannez le QR code avec votre téléphone : Telegram s'ouvre et vous rejoignez la famille.",
+      error: null,
+      since: Date.now(),
+      card: { kind: "invite", title: "Rejoindre la famille", subtitle: `@${inv.bot} · code ${inv.code}`, items: null, points: null, unit: null, value: inv.url },
+    },
+    dockVisible: false,
+  });
+  scheduleClose(120000);
 }

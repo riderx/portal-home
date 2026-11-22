@@ -12,6 +12,22 @@ const api = (env: Env, method: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+/** The bot's @username (cached in kv), used for the join QR code. */
+export async function botUsername(env: Env): Promise<string | null> {
+  if (!env.TELEGRAM_BOT_TOKEN) return null;
+  const row = await env.DB.prepare("SELECT value FROM kv WHERE key='botUsername'").first<{ value: string }>();
+  if (row?.value) return row.value;
+  const r = (await (await api(env, "getMe", {})).json()) as { ok: boolean; result?: { username?: string } };
+  const name = r.result?.username ?? null;
+  if (name) await env.DB.prepare("INSERT INTO kv(key,value) VALUES('botUsername',?1) ON CONFLICT(key) DO UPDATE SET value=?1").bind(name).run();
+  return name;
+}
+
+export async function familyInvite(env: Env) {
+  const bot = await botUsername(env);
+  return bot ? { bot, code: env.FAMILY_PASSCODE, url: `https://t.me/${bot}?start=${encodeURIComponent(env.FAMILY_PASSCODE)}` } : null;
+}
+
 export async function sendTelegram(env: Env, chatId: string, text: string) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   const res = await api(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
@@ -60,6 +76,24 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   const text = (msg.text ?? "").trim();
   const contact = await env.DB.prepare("SELECT id,name FROM contacts WHERE telegram_chat_id=?1").bind(chatId).first<ContactRow>();
 
+  // QR code on the Portal → t.me/<bot>?start=<code> → "/start <code>": join in one tap, name from Telegram.
+  if (text.startsWith("/start ")) {
+    const code = text.slice(7).trim();
+    if (!safeEqual(code, env.FAMILY_PASSCODE)) return reply("Ce code n'est pas le bon. Demandez au Portal de montrer le code famille.");
+    const name = (msg.from?.first_name || "Famille").trim().slice(0, 40);
+    if (!contact) {
+      await env.DB.prepare("INSERT INTO contacts(id,name,relation,telegram_chat_id,created_at) VALUES(?1,?2,NULL,?3,?4)")
+        .bind(newId("c"), name, chatId, Date.now())
+        .run();
+    }
+    return reply(
+      `Bienvenue ${contact?.name ?? name} ! Vous faites partie de la famille de ${s.grandpaName}.\n` +
+        `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n` +
+        `• Vous recevrez ici les alertes (médicament oublié, s'il ne se sent pas bien…)\n` +
+        `• /call pour l'appeler · /remind 08:00 texte · /reminders`,
+    );
+  }
+  if (text === "/start") return reply(contact ? `Bonjour ${contact.name} !` : "Bonjour ! Scannez le QR code affiché sur le Portal pour rejoindre la famille.");
   if (text.startsWith("/join")) {
     // /join <passcode> <Name> [relation…]
     const [, code, name, ...rel] = text.split(/\s+/);

@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { locale } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { kindOf } from "../lib/weather";
+import qrcode from "qrcode-generator";
 import type { Card } from "../types";
 
 interface Day {
@@ -67,26 +68,21 @@ const icon = (code: number, night = false) => {
   return k === "clear" && night ? "clearNight" : k;
 };
 
+/** One column per day, every row aligned: day · icon · max · min · rain (always the same height). */
 function WeatherWeek({ days }: { days: Day[] }) {
-  const lo = Math.min(...days.map((d) => d.min));
-  const hi = Math.max(...days.map((d) => d.max));
+  const fr = locale().startsWith("fr");
   return (
     <div className="card-week">
       {days.map((d, i) => {
         const date = new Date(d.date + "T12:00:00");
-        const name = i === 0 ? (locale().startsWith("fr") ? "Auj." : "Today") : date.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
-        const top = ((hi - d.max) / Math.max(1, hi - lo)) * 100;
-        const h = ((d.max - d.min) / Math.max(1, hi - lo)) * 100;
+        const name = i === 0 ? (fr ? "Auj." : "Today") : date.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
         return (
           <div key={d.date} className={`card-day ${i === 0 ? "is-today" : ""}`}>
             <div className="card-day-name">{name}</div>
             <Icon name={icon(d.code) as any} className="card-day-icon" />
             <div className="card-day-max">{Math.round(d.max)}°</div>
-            <div className="card-day-bar">
-              <span style={{ top: `${top}%`, height: `${Math.max(8, h)}%` }} />
-            </div>
             <div className="card-day-min">{Math.round(d.min)}°</div>
-            {d.rain >= 30 && <div className="card-day-rain">{d.rain}%</div>}
+            <div className="card-day-rain">{d.rain >= 30 ? `${d.rain}%` : "\u00a0"}</div>
           </div>
         );
       })}
@@ -107,6 +103,24 @@ function WeatherToday({ hours }: { hours: Hour[] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** QR code (dark modules on a light tile so phones scan it easily). */
+function Qr({ text }: { text: string }) {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  return (
+    <div className="card-qr">
+      <svg viewBox={`-2 -2 ${n + 4} ${n + 4}`} shapeRendering="crispEdges" aria-label="QR code">
+        <rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" />
+        <path d={d} fill="#111" />
+      </svg>
     </div>
   );
 }
@@ -145,6 +159,9 @@ export function CardView({ card }: { card: Card }) {
       break;
     case "chart":
       body = <Chart card={card} />;
+      break;
+    case "invite":
+      body = card.value ? <Qr text={card.value} /> : null;
       break;
     case "big_number":
       body = (

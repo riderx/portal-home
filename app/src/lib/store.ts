@@ -71,6 +71,7 @@ export interface AppState {
   feedVersion: number;
   minNativeVersion: number;
   apk: DeviceState["apk"];
+  invite: DeviceState["invite"];
   screen: Screen;
   photosSender: string | null;
   dockVisible: boolean;
@@ -125,6 +126,7 @@ let state: AppState = {
   feedVersion: 0,
   minNativeVersion: 1,
   apk: null,
+  invite: null,
   screen: "home",
   photosSender: null,
   dockVisible: false,
