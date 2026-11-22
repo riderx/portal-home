@@ -1,5 +1,6 @@
 import type { Env } from "./env";
-import { settings } from "./env";
+import { refreshSettings, settings } from "./env";
+import { envForHomeId, homeIdForJoinCode } from "./homes";
 import { createIncomingCall } from "./calls";
 import { storeNote, storePhoto } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
@@ -103,8 +104,36 @@ export async function handleTelegram(req: Request, env: Env, ctx: ExecutionConte
   const update = (await req.json()) as { message?: TgMessage };
   const msg = update.message;
   if (!msg) return new Response("ok");
-  ctx.waitUntil(processMessage(env, ctx, origin, msg).catch((e) => console.error("telegram", e)));
+  ctx.waitUntil(
+    homeEnvForChat(env, msg)
+      .then((henv) => processMessage(henv, ctx, origin, msg))
+      .catch((e) => console.error("telegram", e)),
+  );
   return new Response("ok");
+}
+
+/**
+ * One bot serves every family: "/start <join code>" (QR on the Portal) links a chat to a home; afterwards
+ * the chat's messages go to that home. Chats never linked belong to the default home (grandpa).
+ */
+async function homeEnvForChat(env: Env, msg: TgMessage): Promise<Env> {
+  const chatId = String(msg.chat.id);
+  const text = (msg.text ?? "").trim();
+  if (text.startsWith("/start ")) {
+    const homeId = await homeIdForJoinCode(env, text.slice(7).trim());
+    if (homeId) {
+      await env.DB.prepare("INSERT INTO tg_links(chat_id,home_id) VALUES(?1,?2) ON CONFLICT(chat_id) DO UPDATE SET home_id=?2").bind(chatId, homeId).run();
+      const h = await envForHomeId(env, homeId);
+      if (h) {
+        await refreshSettings(h);
+        return h;
+      }
+    }
+  }
+  const link = await env.DB.prepare("SELECT home_id FROM tg_links WHERE chat_id=?1").bind(chatId).first<{ home_id: string }>();
+  const h = link ? await envForHomeId(env, link.home_id) : env;
+  await refreshSettings(h ?? env);
+  return h ?? env;
 }
 
 async function processMessage(env: Env, ctx: ExecutionContext, origin: string, msg: TgMessage) {

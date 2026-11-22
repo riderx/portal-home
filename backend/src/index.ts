@@ -7,11 +7,16 @@ import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
 import { addReminder, deleteReminder, listReminders, pruneOnceReminders } from "./reminders";
 import { familyInvite, handleTelegram, setupBot } from "./telegram";
+import { allHomeIds, deviceTokenFor, envForHomeId, HomeStore, resolveEnv, setAnthropicKey, signup } from "./homes";
+import { landingPage } from "./pages/landing";
+import { signupPage } from "./pages/signup";
+import { accountPage } from "./pages/account";
+import { installPage } from "./pages/install";
 import { adminCommand, adminQueue, adminStatus, agentPoll, agentResult, requireAdmin } from "./agent";
 import { portalPage } from "./pages/portal";
 import { corsHeaders, html, HttpError, json, newId, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
 
-export { CallRoom };
+export { CallRoom, HomeStore };
 
 const MAX_UPLOAD = 15 * 1024 * 1024;
 
@@ -65,20 +70,33 @@ async function serveObject(env: Env, key: string, immutable = true) {
   });
 }
 
-async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): Promise<Response> {
   const url = new URL(req.url);
   // Public address used in links (calls, photos, Telegram): openportal.store once live, else the request's own origin.
   const origin = env.PUBLIC_URL || url.origin;
   const path = url.pathname;
   const m = req.method;
   await refreshSettings(env); // D1 overrides (cached 15 s per isolate)
+  let p: RegExpMatchArray | null;
   if (m === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   // ---- public pages ----
-  if (m === "GET" && path === "/") return html(familyPage(settings(env).grandpaName));
+  if (m === "GET" && path === "/") return html(landingPage());
+  if (m === "GET" && path === "/inscription") return html(signupPage());
+  if (m === "GET" && path === "/compte") return html(accountPage());
+  if (m === "GET" && path === "/installer") return html(installPage());
+  if (m === "GET" && path === "/famille") return html(familyPage(settings(env).grandpaName));
+  if (m === "POST" && path === "/api/signup") return json(await signup(base, (await req.json()) as Record<string, string>));
+  // Public install files (APKs) for the /installer page.
+  if (m === "GET" && (p = path.match(/^\/dl\/public\/([\w.-]+\.apk)$/))) {
+    const obj = await base.PHOTOS.get(`files/public/${p[1]}`);
+    if (!obj) throw new HttpError(404, "not found");
+    return new Response(obj.body, {
+      headers: { "content-type": "application/vnd.android.package-archive", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" },
+    });
+  }
   if (m === "GET" && path === "/api/ice") return json({ iceServers: await iceServers(env) });
 
-  let p: RegExpMatchArray | null;
   if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
   if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) return html(callPage(p[1]));
 
@@ -134,6 +152,24 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       return json({ id });
     }
     if (m === "POST" && path === "/api/admin/telegram/setup") return json({ status: await setupBot(env) });
+    if (m === "PUT" && path === "/api/admin/anthropic-key") {
+      const { key } = (await req.json()) as { key?: string };
+      await setAnthropicKey(base, env.HOME_ID ?? "default", String(key ?? "").trim());
+      return json({ ok: true });
+    }
+    if (m === "GET" && path === "/api/admin/invite") {
+      const inv = await familyInvite(env);
+      if (!inv) throw new HttpError(404, "Telegram bot not configured");
+      return json(inv);
+    }
+    if (m === "GET" && path === "/api/admin/install-config") {
+      return json({
+        hubUrl: base.PUBLIC_URL || origin,
+        deviceToken: await deviceTokenFor(base, env.HOME_ID ?? "default"),
+        apks: { app: `${base.PUBLIC_URL || origin}/dl/public/portal-home.apk`, updater: `${base.PUBLIC_URL || origin}/dl/public/portal-updater.apk` },
+        steps: { debloatDisable: DEBLOAT_DISABLE, debloatUninstall: DEBLOAT_UNINSTALL },
+      });
+    }
     if (m === "GET" && path === "/api/admin/screenshot") {
       const obj = await env.PHOTOS.get("screenshots/latest.jpg");
       if (!obj) throw new HttpError(404, "no screenshot yet");
@@ -161,7 +197,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 
   // ---- telegram ----
-  if (m === "POST" && (p = path.match(/^\/telegram\/([\w-]+)$/))) return handleTelegram(req, env, ctx, origin, p[1]);
+  if (m === "POST" && (p = path.match(/^\/telegram\/([\w-]+)$/))) return handleTelegram(req, base, ctx, origin, p[1]);
 
   // ---- device ----
   if (path.startsWith("/api/device/")) {
@@ -260,10 +296,29 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   throw new HttpError(404, "not found");
 }
 
+// Meta software removed by the installer (same lists as tools/debloat-meta.sh; aiservice is KEPT: it feeds the camera).
+const DEBLOAT_DISABLE = [
+  "com.facebook.alohaapps.launcher", "com.facebook.alohaservices.abilitymanager", "com.facebook.aloha.app.messenger",
+  "com.facebook.aloha.app.whatsapp", "com.facebook.alohaservices.player2", "com.facebook.alohaapps.bugreporter",
+  "com.facebook.alohaapps.superframe", "com.facebook.aloha.app.portalfeed", "com.facebook.aloha.app.ttsservice",
+  "com.facebook.aloha.fbttsservice", "com.facebook.aloha.app.cameraeditor", "com.facebook.aloha.app.storytime",
+  "com.facebook.alohaapps.contacts", "com.facebook.aloha.analytics", "com.facebook.aloha.websafety",
+  "com.facebook.aloha.wifidiagnostic", "com.facebook.aloha.otaui", "com.facebook.aloha.alohaotasetup",
+  "com.facebook.alohasdk.pushnotification", "com.facebook.alohaservices.abilities.pages", "com.facebook.aloha.cnshealthmonitor",
+  "com.facebook.alohaappmanager", "com.facebook.aloha.platformmobileconfig", "com.facebook.portal.dummybp",
+  "com.facebook.portal.dummymk", "com.android.traceur",
+];
+const DEBLOAT_UNINSTALL = [
+  "com.facebook.alohaapps.controlcenter", "com.facebook.alohaapps.personaluser", "com.facebook.appverifier",
+  "com.facebook.services", "com.facebook.system",
+];
+
 export default {
   async fetch(req, env, ctx) {
     try {
-      return await route(req, env, ctx);
+      const url = new URL(req.url);
+      const henv = await resolveEnv(req, env, url);
+      return await route(req, henv, ctx, env);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error("unhandled", e);
@@ -273,9 +328,18 @@ export default {
   async scheduled(_event, env, ctx) {
     // Google Photos albums are read by the Portal itself (app/src/lib/albums.ts) from settings.googleAlbumUrls;
     // importing them here too would show every photo twice. syncGoogleAlbums stays available for a manual run.
-    // housekeeping: past one-time reminders, old events, spoken replies
-    await pruneOnceReminders(env, new Date().toLocaleDateString("en-CA", { timeZone: settings(env).timezone }));
-    await env.DB.prepare("DELETE FROM events WHERE created_at < ?1").bind(Date.now() - 86_400_000).run();
+    // housekeeping for every home: past one-time reminders, old events
+    for (const id of ["default", ...(await allHomeIds(env))]) {
+      const h = await envForHomeId(env, id);
+      if (!h) continue;
+      try {
+        await refreshSettings(h);
+        await pruneOnceReminders(h, new Date().toLocaleDateString("en-CA", { timeZone: settings(h).timezone }));
+        await h.DB.prepare("DELETE FROM events WHERE created_at < ?1").bind(Date.now() - 86_400_000).run();
+      } catch (e) {
+        console.error("housekeeping", id, e);
+      }
+    }
     const old = await env.PHOTOS.list({ prefix: "tts/", limit: 500 });
     const stale = old.objects.filter((o) => o.uploaded.getTime() < Date.now() - 86_400_000).map((o) => o.key);
     if (stale.length) await env.PHOTOS.delete(stale);

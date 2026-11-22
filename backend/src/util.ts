@@ -52,12 +52,14 @@ async function hmac(env: Env, value: string): Promise<string> {
     .replace(/\//g, "_");
 }
 
+/** Signed media link; hosted homes add h=<home> (covered by the signature) so the hub knows whose file it is. */
 export async function signedUrl(env: Env, origin: string, path: string): Promise<string> {
+  if (env.HOME_ID) return `${origin}${path}?h=${env.HOME_ID}&sig=${await hmac(env, `${env.HOME_ID}:${path}`)}`;
   return `${origin}${path}?sig=${await hmac(env, path)}`;
 }
 
 export async function verifySigned(env: Env, path: string, sig: string | null): Promise<boolean> {
-  return safeEqual(await hmac(env, path), sig);
+  return safeEqual(await hmac(env, env.HOME_ID ? `${env.HOME_ID}:${path}` : path), sig);
 }
 
 export function requireDevice(req: Request, env: Env) {

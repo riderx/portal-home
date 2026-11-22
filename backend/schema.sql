@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS photos (
   text TEXT,
   sender TEXT,
   created_at INTEGER NOT NULL,
-  taken_at INTEGER
+  taken_at INTEGER,
+  read_at INTEGER                          -- family messages read by voice
 );
 CREATE UNIQUE INDEX IF NOT EXISTS photos_remote ON photos(remote_url);
 CREATE INDEX IF NOT EXISTS photos_created ON photos(created_at DESC);
@@ -111,4 +112,22 @@ CREATE TABLE IF NOT EXISTS mini_apps (
   data TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+-- ===== Registry of hosted homes (main D1 only; each home's data lives in its own HomeStore Durable Object) =====
+CREATE TABLE IF NOT EXISTS homes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  language TEXT NOT NULL DEFAULT 'fr',
+  created_at INTEGER NOT NULL,
+  device_hash TEXT NOT NULL UNIQUE,    -- sha256 of the tokens; the tokens themselves are never stored
+  admin_hash TEXT NOT NULL UNIQUE,
+  bridge_hash TEXT NOT NULL UNIQUE,
+  join_code TEXT NOT NULL UNIQUE,      -- family invite code (Telegram /start <code>, family page)
+  anthropic_key_enc TEXT NOT NULL      -- AES-GCM, key derived from SIGNING_KEY
+);
+CREATE TABLE IF NOT EXISTS tg_links (
+  chat_id TEXT PRIMARY KEY,            -- Telegram chat → home (shared family bot)
+  home_id TEXT NOT NULL
 );

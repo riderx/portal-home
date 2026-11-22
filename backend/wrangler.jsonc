@@ -12,8 +12,19 @@
   "ai": { "binding": "AI" },
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "portal-hub-photos" }],
   "d1_databases": [{ "binding": "DB", "database_name": "portal-hub", "database_id": "fec0bf1c-fea7-4311-beea-15bd35ed4b67" }],
-  "durable_objects": { "bindings": [{ "name": "CALL_ROOM", "class_name": "CallRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CallRoom"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "CALL_ROOM", "class_name": "CallRoom" },
+      // one SQLite store per hosted home (src/homes.ts)
+      { "name": "HOME_STORE", "class_name": "HomeStore" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CallRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["HomeStore"] }
+  ],
+  // schema.sql is imported as text by the per-home store
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "vars": {
     "GRANDPA_NAME": "Papy",
     "LANGUAGE": "fr",
