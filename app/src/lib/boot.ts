@@ -8,7 +8,8 @@ import { PortalNative, isNative, safeNative } from "./native";
 import { tickNight, wakeFromNight } from "./night";
 import { maybeShowNext, startReminders } from "./reminders";
 import { getState, go, setState, subscribe } from "./store";
-import { refreshFeed, refreshState, restoreFromCache, startSync } from "./sync";
+import { publishFeed, refreshFeed, refreshState, restoreFromCache, startSync } from "./sync";
+import { startAlbums } from "./albums";
 import { initUpdater, markInteraction } from "./updater";
 import { refreshVoiceStatus } from "./voice";
 import { startWeather } from "./weather";
@@ -49,6 +50,7 @@ export async function boot(opts: { mock: boolean }) {
 
   startSync();
   startWeather();
+  startAlbums(() => publishFeed());
   startReminders();
 
   // 1 Hz clock + night mode + deferred reminders. Cheap: only the clock re-renders on `now`.

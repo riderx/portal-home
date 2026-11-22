@@ -13,6 +13,9 @@ import { refreshWeather } from "./weather";
 import { currentBundle, reloadApp, syncChannel } from "./updater";
 import { refreshVoiceStatus, syncVoice } from "./voice";
 import { tickReminders } from "./reminders";
+import { albumItems, refreshAlbums } from "./albums";
+import { cachedLocation, detectLocation } from "./location";
+import type { FeedItem, Settings } from "../types";
 
 const K_HANDLED = "ph.events.handled.v1";
 let handled: Record<string, number> = loadJSON(K_HANDLED) || {};
@@ -21,15 +24,48 @@ let hbTimer: number | null = null;
 let fetchingFeed = false;
 let failures = 0;
 
+let hubItems: FeedItem[] = [];
+
+/** The displayed feed = hub items (Telegram, uploads) + Google Photos albums read on the device. */
+export function publishFeed(hub?: FeedItem[]) {
+  if (hub) hubItems = hub;
+  const seen = new Set(hubItems.map((i) => i.id));
+  setState({ feed: [...hubItems, ...albumItems().filter((i) => !seen.has(i.id))] });
+}
+
+/**
+ * Location: detected from the network (user decision), so the Portal is right wherever it is plugged in.
+ * The hub location is only a fallback (detection failed), unless the hub sets `locationFixed: true`.
+ */
+function withLocation(settings: Settings): Settings {
+  if ((settings as { locationFixed?: boolean }).locationFixed) return settings;
+  const loc = cachedLocation();
+  if (!loc) return settings;
+  return { ...settings, city: loc.city || settings.city, lat: loc.lat, lon: loc.lon };
+}
+
+async function ensureLocation(hubSettings: Partial<Settings> | undefined) {
+  if ((hubSettings as { locationFixed?: boolean } | undefined)?.locationFixed) return;
+  const before = cachedLocation();
+  const loc = await detectLocation();
+  if (!loc || (before && before.lat === loc.lat && before.lon === loc.lon && before.at === loc.at)) return;
+  setState({ settings: withLocation({ ...DEFAULT_SETTINGS, ...(hubSettings || {}) } as Settings) });
+  void refreshWeather(true);
+}
+
 export function restoreFromCache() {
   const st = cachedState();
   if (st) applyState(st, true);
   const f = cachedFeed();
-  if (f) setState({ feed: f.items, feedVersion: f.version });
+  if (f) {
+    hubItems = f.items;
+    setState({ feedVersion: f.version });
+    publishFeed();
+  }
 }
 
 function applyState(st: DeviceState, fromCache = false) {
-  const settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
+  const settings = withLocation({ ...DEFAULT_SETTINGS, ...(st.settings || {}) });
   setState({
     settings,
     contacts: st.contacts || [],
@@ -44,6 +80,8 @@ function applyState(st: DeviceState, fromCache = false) {
     void syncVoice();
     void syncChannel(settings.updateChannel);
     void refreshWeather();
+    void ensureLocation(st.settings);
+    void refreshAlbums();
     tickReminders();
   }
 }
@@ -74,9 +112,10 @@ export async function refreshFeed(version?: number) {
   try {
     const r = await hub.getFeed(500);
     const v = version ?? getState().feedVersion;
-    setState({ feed: r.items || [], feedVersion: v });
+    setState({ feedVersion: v });
+    publishFeed(r.items || []);
     saveFeed(v, r.items || []);
-    void prunePhotoCache(r.items || []);
+    void prunePhotoCache(getState().feed);
   } catch (e) {
     logger.warn("feed fetch failed", String(e));
   } finally {

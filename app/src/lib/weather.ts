@@ -30,7 +30,11 @@ export function weatherString(): string {
   const s = getState();
   const w = s.weather;
   if (!w) return "";
-  return `${s.settings.city ? s.settings.city + " : " : ""}${Math.round(w.temp)} °C, ${weatherLabel(w)} (min ${Math.round(w.min)} °C, max ${Math.round(w.max)} °C)`;
+  // The hub prompt may still carry a placeholder city: state the detected one as an explicit override.
+  const where = s.settings.city
+    ? `LOCATION OVERRIDE: Grandpa and the Portal are in ${s.settings.city} right now (detected from the network). Ignore any other city or location-based tool result. Live weather in ${s.settings.city}: `
+    : "";
+  return `${where}${Math.round(w.temp)} °C, ${weatherLabel(w)} (min ${Math.round(w.min)} °C, max ${Math.round(w.max)} °C)`;
 }
 
 let timer: number | null = null;

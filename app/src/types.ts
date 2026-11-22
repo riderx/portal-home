@@ -26,6 +26,7 @@ export interface Settings {
   volume?: number;
   maxBrightness?: number;
   nightBrightness?: number;
+  googleAlbumUrls?: string[] | string; // Google Photos shared-album links (else DEFAULT_ALBUMS in lib/albums.ts)
 }
 
 export interface Contact {

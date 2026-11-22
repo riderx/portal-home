@@ -21,6 +21,15 @@ Things the Portal app needs from `backend/`. The app owner does not edit `backen
    album links, show each album's title, photo count and last sync error) **and over MCP** (list / add / remove album
    links, trigger a sync). First album: `https://photos.app.goo.gl/example-album` (public, resolves to a shared album).
 
+5. **Google Photos parser is broken.** `IMAGE_RE` in `backend/src/google.ts` matches 0 photos on today's share pages; only
+   `FALLBACK_RE` matches, which also loses sizes and dates. Today's format is
+   `["AF1Qip<id>",["https://lh3.googleusercontent.com/pw/<base>",<w>,<h>, …]], <takenAt 13 digits>, …`.
+   The app's working parser is in `app/src/lib/albums.ts` (`ITEM_RE`, 300/300 photos on the first album). Meanwhile the
+   **app reads the albums itself** (default list in `albums.ts`, overridden by `settings.googleAlbumUrls` when the hub sends it).
+6. **`PATCH /api/admin/settings` returns 404** on the deployed hub. The location now comes from the network on the app side
+   (it wins over the hub unless `settings.locationFixed` is true), but the assistant system prompt still says
+   "who lives in Paris" from the `CITY` var: please drop that var or use the city from the request context.
+
 ## Done
 
 - `ANTHROPIC_API_KEY` Worker secret was missing (every assistant call returned the "je n'arrive pas à me connecter"
