@@ -28,8 +28,21 @@ const role = params.get("role") || "family";
 if (role === "grandpa") document.body.classList.add("grandpa");
 const statusEl = document.getElementById("status");
 const say = (t) => { statusEl.textContent = t; statusEl.style.display = t ? "block" : "none"; };
-let pc, ws, localStream, ended = false, makingOffer = false;
-const polite = role === "grandpa";
+let pc, ws, localStream, ended = false, offerer = false, pendingIce = [];
+const forceRelay = params.get("relay") === "1"; // debug: TURN only
+
+// Signalling: whoever is already in the room makes the offer when the other one joins ("peer-joined");
+// the one who joins only answers. ICE candidates that arrive before the remote description are queued.
+async function makeOffer(restart) {
+  offerer = true;
+  const offer = await pc.createOffer(restart ? { iceRestart: true } : undefined);
+  await pc.setLocalDescription(offer);
+  send({ type: "offer", sdp: pc.localDescription });
+}
+async function flushIce() {
+  const q = pendingIce; pendingIce = [];
+  for (const c of q) { try { await pc.addIceCandidate(c); } catch (e) { console.warn("ice", e); } }
+}
 
 async function start() {
   const ice = await fetch("/api/ice").then(r => r.json()).catch(() => ({ iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] }));
@@ -41,16 +54,14 @@ async function start() {
   } catch (e) { say("Caméra ou micro bloqués : " + e.message); return; }
   document.getElementById("local").srcObject = localStream;
 
-  pc = new RTCPeerConnection({ iceServers: ice.iceServers });
+  pc = new RTCPeerConnection({ iceServers: ice.iceServers, iceTransportPolicy: forceRelay ? "relay" : "all" });
   localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
   pc.ontrack = (e) => { document.getElementById("remote").srcObject = e.streams[0]; say(""); };
   pc.onicecandidate = (e) => e.candidate && send({ type: "ice", candidate: e.candidate });
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "failed") { say("Connexion perdue, nouvelle tentative…"); pc.restartIce(); }
-  };
-  pc.onnegotiationneeded = async () => {
-    try { makingOffer = true; await pc.setLocalDescription(); send({ type: "offer", sdp: pc.localDescription }); }
-    finally { makingOffer = false; }
+    window.__state = pc.connectionState;
+    if (pc.connectionState === "connected") say("");
+    if (pc.connectionState === "failed") { say("Connexion perdue, nouvelle tentative…"); if (offerer) makeOffer(true); }
   };
 
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -58,16 +69,21 @@ async function start() {
   ws.onmessage = async (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === "welcome") say(m.peers ? "Connexion…" : "Appel en cours… en attente de l'autre personne");
-    else if (m.type === "peer-joined") { say("Connexion…"); pc.onnegotiationneeded(); }
+    else if (m.type === "peer-joined") { say("Connexion…"); await makeOffer(false); }
     else if (m.type === "peer-left" || m.type === "bye") { say("Appel terminé"); finish(false); }
     else if (m.type === "offer") {
-      const collision = makingOffer || pc.signalingState !== "stable";
-      if (collision && !polite) return;
+      if (pc.signalingState !== "stable") await pc.setLocalDescription({ type: "rollback" }).catch(() => {});
+      offerer = false;
       await pc.setRemoteDescription(m.sdp);
-      await pc.setLocalDescription();
+      await flushIce();
+      await pc.setLocalDescription(await pc.createAnswer());
       send({ type: "answer", sdp: pc.localDescription });
-    } else if (m.type === "answer") await pc.setRemoteDescription(m.sdp);
-    else if (m.type === "ice") { try { await pc.addIceCandidate(m.candidate); } catch {} }
+    } else if (m.type === "answer") {
+      if (pc.signalingState === "have-local-offer") { await pc.setRemoteDescription(m.sdp); await flushIce(); }
+    } else if (m.type === "ice") {
+      if (pc.remoteDescription) { try { await pc.addIceCandidate(m.candidate); } catch {} }
+      else pendingIce.push(m.candidate);
+    }
   };
   ws.onclose = () => { if (!ended) { say("Connexion perdue…"); setTimeout(() => { if (!ended) { say("Appel terminé"); finish(false); } }, 10000); } };
 }
@@ -83,10 +99,10 @@ function finish(notify) {
 window.hangUp = () => { say("Appel terminé"); finish(true); };
 document.getElementById("hang").onclick = window.hangUp;
 document.getElementById("mute").onclick = (e) => {
-  const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Mute" : "Unmute";
+  const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Micro" : "Micro coupé";
 };
 document.getElementById("cam").onclick = (e) => {
-  const t = localStream.getVideoTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Camera off" : "Camera on";
+  const t = localStream.getVideoTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Caméra" : "Caméra coupée";
 };
 start();
 </script></body></html>`;
