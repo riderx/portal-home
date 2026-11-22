@@ -61,9 +61,13 @@ function clearTimers() {
   startTimer = endTimer = null;
 }
 
+let bridgeIce: RTCIceServer[] | null = null;
+
+/** settings.iceServers (hub) > hello.iceServers (bridge) > public STUN. */
 function iceServers(): RTCIceServer[] {
   const s = getState().settings.iceServers;
-  return s && s.length ? s : DEFAULT_ICE;
+  if (s && s.length) return s;
+  return bridgeIce && bridgeIce.length ? bridgeIce : DEFAULT_ICE;
 }
 
 function newCall(contact: Contact, direction: "in" | "out", video: boolean, callId: string | null): CallInfo {
@@ -343,6 +347,9 @@ export function handleBridgeMessage(m: BridgeIn) {
   const s = getState();
   const c = s.call;
   switch (m.type) {
+    case "hello":
+      if (m.iceServers && m.iceServers.length) bridgeIce = m.iceServers;
+      break;
     case "incoming_call":
       void ringIncoming({ callId: m.callId, contact: contactFor(m.contactId, m.name), video: m.video !== false, source: "bridge" });
       break;

@@ -113,7 +113,7 @@ export function Home() {
       {cur && !dock && (
         <div className="caption-block">
           {cur.memoryYears > 0 && <div className="pill pill-memory">{T.yearsAgo(cur.memoryYears)}</div>}
-          {cur.isNew && cur.memoryYears === 0 && <div className="pill pill-new">{T.newPhoto}</div>}
+          {cur.isNew && cur.memoryYears === 0 && <div className="pill pill-new">{cur.item.kind === "note" ? T.newNote : T.newPhoto}</div>}
           {caption && <p className="caption">{caption}</p>}
           {sender && cur.item.kind === "photo" && <p className="caption-from">{T.from(sender)}</p>}
         </div>

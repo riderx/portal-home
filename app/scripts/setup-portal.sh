@@ -44,7 +44,7 @@ say "Device: $(sh getprop ro.product.model | tr -d '\r') — Android $(sh getpro
 
 if [ "$UNDO" = 1 ]; then
   say "Undo: re-enabling Meta launcher and services"
-  for p in "${META_PKGS[@]}"; do try sh pm enable "$p"; done
+  for p in "${META_PKGS[@]}"; do try sh pm enable "$p" >/dev/null 2>&1; done
   try sh cmd package set-home-activity com.facebook.alohaapps.launcher/.MainActivity
   try sh dumpsys deviceidle whitelist -$PKG
   echo "Optionally remove Portal Home: adb uninstall $PKG"
@@ -86,7 +86,9 @@ fi
 say "Making Portal Home the home screen"
 try sh cmd package set-home-activity "$ACT"
 if [ "$DISABLE_META" = 1 ]; then
-  for p in "${META_PKGS[@]}"; do try sh pm disable-user --user 0 "$p"; done
+  for p in "${META_PKGS[@]}"; do
+    if sh pm list packages | tr -d '\r' | grep -qx "package:$p"; then try sh pm disable-user --user 0 "$p"; else echo "   $p not installed (ok)"; fi
+  done
 fi
 
 say "Check: the HOME intent must resolve to $ACT"

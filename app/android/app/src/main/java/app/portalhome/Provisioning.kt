@@ -4,20 +4,18 @@ import android.content.Context
 import android.content.Intent
 import com.getcapacitor.JSObject
 
-/** hubUrl + deviceToken, from `adb shell am start … --es hubUrl … --es deviceToken …` or the setup form. */
+/**
+ * hubUrl + deviceToken, from `adb shell am start … --es hubUrl … --es deviceToken …`, the setup form,
+ * or the agent's `set_pref`. Stored by [Prefs] in the "portal" SharedPreferences file, the same one the
+ * bootstrap agent used, so the values survive the update from the bootstrap APK.
+ */
 object Provisioning {
-    private const val PREFS = "portal_provisioning"
-
-    fun read(ctx: Context): Pair<String?, String?> {
-        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getString("hubUrl", null) to p.getString("deviceToken", null)
-    }
+    fun read(ctx: Context): Pair<String?, String?> =
+        Prefs.hub(ctx).ifBlank { null } to Prefs.token(ctx).ifBlank { null }
 
     fun write(ctx: Context, hubUrl: String?, token: String?) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("hubUrl", hubUrl?.trim()?.trimEnd('/'))
-            .putString("deviceToken", token?.trim())
-            .apply()
+        Prefs.set(ctx, "hubUrl", hubUrl?.trim()?.trimEnd('/') ?: "")
+        Prefs.set(ctx, "deviceToken", token?.trim() ?: "")
     }
 
     /** Returns true when the intent carried new provisioning extras. */

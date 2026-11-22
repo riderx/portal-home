@@ -14,7 +14,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Bump versionCode for every APK you publish with PUT /api/admin/apk.
-        versionCode 2
+        versionCode 6
         versionName "1.0.0"
         // PortalNative plugin API level; the web layer compares it with state.minNativeVersion.
         buildConfigField "int", "NATIVE_VERSION", "1"

@@ -181,7 +181,7 @@ export function useSlideshow(feed: FeedItem[], opts: { paused?: boolean; filterS
       if (timer.current != null) clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered.length, opts.filterSender]);
+  }, [filtered.length + ":" + (filtered[0] ? filtered[0].id : ""), opts.filterSender]);
 
   useEffect(() => {
     if (opts.paused) {

@@ -7,7 +7,7 @@ const HUES = [22, 35, 200, 150, 280, 340, 10, 95];
 
 export function initials(name: string) {
   const parts = (name || "?").trim().split(/\s+/).filter(Boolean);
-  const s = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || "?").slice(0, 2);
+  const s = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || "?").slice(0, 1);
   return s.toUpperCase();
 }
 

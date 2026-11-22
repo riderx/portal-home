@@ -96,7 +96,9 @@ export function voiceConfig(): VoiceConfig {
     wakeAliases: aliases,
     wakeMode,
     kwsModel: wakeMode === "kws" ? o.kws || "kws-en-gigaspeech" : null,
-    asrModel: o.asr || (fr ? "asr-fr-2023" : "asr-en-20m"),
+    // French default: kroko (57 MB, ~2.5x less CPU). asr-fr-2023 needs ~1.3 GB free to download+extract,
+    // more than a Portal Mini has (~0.9-1.6 GB); opt in with settings.voiceModels.asr = "asr-fr-2023".
+    asrModel: o.asr || (fr ? "asr-fr-kroko" : "asr-en-20m"),
     asrOfflineModel: s.highAccuracyStt ? o.asrOffline || "asr-parakeet-v3" : null,
     ttsModel: o.tts || (fr ? "tts-fr-siwis" : "tts-en-amy"),
     highAccuracyStt: !!s.highAccuracyStt,

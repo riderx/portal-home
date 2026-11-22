@@ -89,7 +89,7 @@ export function CallScreen({ call }: { call: CallInfo }) {
         <div className="call-center">
           <Avatar contact={call.contact} size="var(--avatar-lg)" />
           <h1 className="call-title">{endText(T, call)}</h1>
-          {!problem && call.startedAt && call.endedAt && <p className="call-sub">{formatDuration((call.endedAt - call.startedAt) / 1000)}</p>}
+          {!problem && call.startedAt && call.endedAt && <p className="call-sub">{T.duration(Math.round((call.endedAt - call.startedAt) / 60000))}</p>}
         </div>
         <nav className="call-controls">
           <Button tone="neutral" icon="home" label={T.back} onPress={dismissCall} />

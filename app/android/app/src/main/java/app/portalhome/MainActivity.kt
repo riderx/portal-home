@@ -1,9 +1,13 @@
 package app.portalhome
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -17,6 +21,17 @@ import com.getcapacitor.JSObject
  * Back never leaves (JS is told), Home re-press is forwarded to JS, provisioning extras are read.
  */
 class MainActivity : BridgeActivity() {
+    companion object {
+        /** Sent by the remote agent ("reload" command). Same action string as the bootstrap app. */
+        const val ACTION_RELOAD = "app.portalhome.RELOAD"
+    }
+
+    private val reloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            runOnUiThread { runCatching { bridge?.reload() } }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(PortalNativePlugin::class.java)
         super.onCreate(savedInstanceState)
@@ -33,8 +48,15 @@ class MainActivity : BridgeActivity() {
                 Events.emit("backButton", JSObject().put("home", false))
             }
         })
+        ContextCompat.registerReceiver(this, reloadReceiver, IntentFilter(ACTION_RELOAD), ContextCompat.RECEIVER_NOT_EXPORTED)
+        AgentService.start(this)
         VoiceService.start(this)
         hideSystemUi()
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(reloadReceiver) }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

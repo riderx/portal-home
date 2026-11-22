@@ -43,9 +43,9 @@ export function Assistant({ a }: { a: AssistantInfo }) {
         <Orb phase={a.phase} />
         {label && <p className="assistant-label">{label}</p>}
       </div>
-      <div className="assistant-body">
+      <div className={`assistant-body ${a.reply ? "has-reply" : ""}`}>
         {heard && <p className={`assistant-heard ${a.phase === "listening" ? "is-live" : ""}`}>« {heard} »</p>}
-        {a.reply && <p className="assistant-reply">{a.reply}</p>}
+        {a.reply && <p className={`assistant-reply ${a.reply.length > 140 ? "is-long" : ""}`}>{a.reply}</p>}
         {a.error && <p className="assistant-reply is-error">{a.error}</p>}
       </div>
       <nav className="assistant-actions">

@@ -32,8 +32,8 @@
   /* type */
   --font: Roboto, "Noto Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-serif: "Noto Serif", "Droid Serif", Georgia, "Times New Roman", serif;
-  --fs-small: calc(10px + 1.85vmin); /* 24.8 @800 · 30 @1080 */
-  --fs-body: calc(12px + 2.25vmin); /* 30 @800 · 36 @1080 */
+  --fs-small: calc(12px + 2vmin); /* 28 @800 · 33.6 @1080 */
+  --fs-body: calc(12px + 2.5vmin); /* 32 @800 · 39 @1080 */
   --fs-button: calc(14px + 3.1vmin); /* 38.8 @800 · 47.5 @1080 */
   --fs-title: calc(14px + 3.6vmin); /* 42.8 @800 · 52.9 @1080 */
   --fs-huge: calc(16px + 6.6vmin); /* 68.8 @800 · 87 @1080 */
@@ -59,8 +59,8 @@
 
 @supports (width: clamp(1px, 2px, 3px)) {
   :root {
-    --fs-small: clamp(24px, 3.1vmin, 46px);
-    --fs-body: clamp(28px, 3.7vmin, 56px);
+    --fs-small: clamp(28px, 3.5vmin, 46px);
+    --fs-body: clamp(30px, 4vmin, 56px);
     --fs-button: clamp(36px, 4.9vmin, 64px);
     --fs-title: clamp(38px, 5.4vmin, 76px);
     --fs-huge: clamp(52px, 8.5vmin, 120px);

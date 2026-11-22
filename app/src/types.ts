@@ -100,7 +100,7 @@ export interface AssistantResponse {
 
 // Bridge WebSocket protocol
 export type BridgeIn =
-  | { type: "hello"; bridgeVersion: string; telegram: "connected" | "disconnected" }
+  | { type: "hello"; bridgeVersion: string; telegram: "connected" | "disconnected"; iceServers?: RTCIceServer[] }
   | { type: "incoming_call"; callId: string; contactId: string; name: string; video: boolean }
   | { type: "call_state"; callId: string; state: CallWireState; reason?: string }
   | { type: "rtc_answer"; callId: string; sdp: string }

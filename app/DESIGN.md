@@ -4,8 +4,11 @@
 learned smartphones. He looks at the screen from 1–2 m away on a table. The UI should be calm,
 warm and dignified, never childish. If a design choice would make him hesitate, it is wrong.
 
-**Screens:** Portal 10.1" 1280×800, Portal+ 15.6" 1920×1080, both landscape. The Portal+ rotates, so
-800×1280 / 1080×1920 portrait must work too. No scrolling on any main screen.
+**Screens:** the target is a **Portal Mini, 8" 1280×800, landscape or portrait (800×1280)**. That is the primary
+design size, and both orientations are tested (`docs/screenshots/*-1280x800.png`, `*-800x1280.png`). The screen is small,
+so it is viewed from closer, but text is physically small: we never go below body 28 px or buttons 120 px tall.
+The tokens scale with `vmin`, so the 10.1" Portal (1280×800) and the 15.6" Portal+ (1920×1080) also work.
+At most 4 dock buttons and 6 contacts per screen (paged beyond that). No scrolling on any main screen.
 
 ## Principles
 1. **One tap does one obvious thing.** No swipes, long presses or double taps. The only exception
@@ -35,15 +38,15 @@ warm and dignified, never childish. If a design choice would make him hesitate, 
 | `--paper` | `#f4ead8` | family note cards; ink `#2a1f16` (14:1) |
 | `--night` | `#6f6257` | night clock on black (3.6:1, intentionally dim, decorative) |
 
-All text is ≥ 24 px, so it counts as "large text" under WCAG. Every pair above still meets the
+All text is ≥ 28 px, so it counts as "large text" under WCAG. Every pair above still meets the
 7:1 normal-text AAA ratio except green/red buttons, which meet the 4.5:1 large-text AAA ratio.
 
 ### Type scale (Roboto / system sans; notes use Noto Serif / Georgia)
 Sizes scale with `vmin` so 1280×800 and 800×1280 get the same size, and the 1080p Portal+ gets larger text.
 | Token | Formula | at 1280×800 | at 1920×1080 |
 |---|---|---|---|
-| `--fs-small` | `clamp(24px, 3.1vmin, 46px)` | 25 px | 33 px |
-| `--fs-body` | `clamp(28px, 3.7vmin, 56px)` | 30 px | 40 px |
+| `--fs-small` | `clamp(28px, 3.5vmin, 46px)` | 28 px (secondary labels) | 38 px |
+| `--fs-body` | `clamp(30px, 4vmin, 56px)` | 32 px | 43 px |
 | `--fs-button` | `clamp(36px, 4.9vmin, 64px)` | 39 px | 53 px |
 | `--fs-title` | `clamp(38px, 5.4vmin, 76px)` | 43 px | 58 px |
 | `--fs-huge` | `clamp(52px, 8.5vmin, 120px)` | 68 px | 92 px |

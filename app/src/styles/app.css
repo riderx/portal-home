@@ -892,11 +892,33 @@ img {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: center;
   max-width: 88vw;
-  padding: 0 var(--pad) calc(var(--tap) + var(--pad) * 2);
+  /* room for the absolutely positioned buttons */
+  margin-bottom: calc(var(--tap) + var(--pad) * 1.5);
+  padding: 0 var(--pad);
   min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* Centre when it fits; when it does not, overflow only downwards (scrollable) instead of under the orb.
+   (auto margins instead of `justify-content: safe center`, which old WebViews lack.) */
+.assistant-body > :first-child {
+  margin-top: auto;
+}
+.assistant-body > :last-child {
+  margin-bottom: auto;
+}
+.assistant-body.has-reply .assistant-heard {
+  font-size: var(--fs-body);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.assistant-reply.is-long {
+  font-size: var(--fs-button);
 }
 .assistant-heard {
   font-size: var(--fs-title);
@@ -1088,18 +1110,19 @@ img {
   background: var(--surface);
   border: 3px solid var(--line);
   border-radius: var(--radius);
-  padding: calc(var(--pad) * 0.55) var(--pad);
-  min-height: var(--tap);
+  padding: calc(var(--pad) * 0.4) var(--pad);
+  min-height: calc(var(--tap) * 0.8); /* cards are read, not tapped */
+  flex: 0 1 auto;
 }
 .reminder-card + .reminder-card {
-  margin-top: calc(var(--gap) * 0.7);
+  margin-top: calc(var(--gap) * 0.5);
 }
 .reminder-card.is-next {
   border-color: var(--accent);
   background: #2e2218;
 }
 .reminder-time {
-  font-size: calc(var(--fs-huge) * 0.82);
+  font-size: calc(var(--fs-huge) * 0.78);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   min-width: 3.4em;

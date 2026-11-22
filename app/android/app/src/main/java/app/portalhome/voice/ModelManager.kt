@@ -64,6 +64,17 @@ class ModelManager(private val ctx: Context) {
     }
 
     fun ensure(specs: List<ModelSpec>) {
+        // Drop half-downloaded archives of models nobody asks for any more (e.g. after switching models):
+        // on a Portal Mini a stale 300 MB archive is the difference between fitting and not fitting.
+        val wanted = specs.map { it.id }.toSet()
+        tmp.listFiles()?.forEach { f ->
+            val id = f.name.removeSuffix(".tar.bz2")
+            if (id !in wanted && id !in queued) { Log.i(TAG, "removing stale archive ${f.name}"); f.delete() }
+        }
+        // Same for extraction folders left behind when the process died mid-extract (reboot, APK update).
+        root.listFiles()?.filter { it.isDirectory && it.name.endsWith(".partial") }?.forEach { d ->
+            if (d.name.removeSuffix(".partial") !in queued) { Log.i(TAG, "removing stale ${d.name}"); d.deleteRecursively() }
+        }
         for (s in specs.sortedBy { it.sizeMb }) {
             if (isReady(s.id) || !queued.add(s.id)) continue
             states[s.id] = St("queued")
@@ -93,13 +104,15 @@ class ModelManager(private val ctx: Context) {
     }
 
     private fun download(s: ModelSpec) {
-        val freeMb = StatFs(root.absolutePath).availableBytes / 1_000_000
+        val archive = File(tmp, "${s.id}.tar.bz2")
+        // A resumed download already holds part of the archive on disk: count it as available.
+        val haveMb = (if (archive.exists()) archive.length() else 0L) / 1_000_000
+        val freeMb = StatFs(root.absolutePath).availableBytes / 1_000_000 + haveMb
         val needMb = (s.sizeMb * 3.2).toLong() + 50 // archive + extracted (bz2 ~ 1.5-2x) + margin
         if (freeMb < needMb) {
             states[s.id] = St("error", 0f, "not enough storage: ${freeMb} MB free, ${needMb} MB needed")
             emit(s); return
         }
-        val archive = File(tmp, "${s.id}.tar.bz2")
         var attempt = 0
         while (true) {
             try {

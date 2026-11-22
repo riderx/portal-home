@@ -406,6 +406,12 @@ function applyScene() {
 }
 
 export function installMock() {
+  // deterministic scenes: never start from a previous run's cache
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("ph.")) localStorage.removeItem(k);
+  } catch {
+    /* ignore */
+  }
   setHub(mockHub);
   setNativeImpl(mockNative);
   bridge.factory = () => new MockSocket();
