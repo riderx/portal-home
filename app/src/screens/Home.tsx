@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
-import { openSystemSettings, startListening } from "../lib/assistant";
+import { openSystemSettings, startListening, startReply } from "../lib/assistant";
 import { titleCase, useT, locale } from "../lib/i18n";
 import { getState, go, setState, useStore } from "../lib/store";
 import { formatDate, hhmm, zonedParts } from "../lib/time";
@@ -114,6 +114,8 @@ export function Home() {
   const canWake = voiceWake === "ready" || !isNativeVoice;
   const contacts = useStore((s) => s.contacts);
   const senderContact = sender ? contacts.find((c) => c.name.toLowerCase() === sender.toLowerCase()) || null : null;
+  // Family messages/photos (Telegram or family page) from a known contact can be answered by voice.
+  const canReply = !!(cur && senderContact && (cur.item.source === "telegram" || cur.item.source === "upload"));
 
   return (
     <div className="screen home" onClick={onSurface}>
@@ -146,9 +148,21 @@ export function Home() {
           {cur.memoryYears > 0 && <div className="pill pill-memory">{T.yearsAgo(cur.memoryYears)}</div>}
           {cur.isNew && !cur.item.read && cur.memoryYears === 0 && <div className="pill pill-new">{cur.item.kind === "note" ? T.newNote : T.newPhoto}</div>}
           {caption && <p className="caption">{caption}</p>}
+          {canReply && (
+            <button
+              type="button"
+              className="reply-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                startReply(sender!, cur.item.text || cur.item.caption || "");
+              }}
+            >
+              <Icon name="mic" /> Répondre à {sender}
+            </button>
+          )}
           {sender && cur.item.kind === "photo" && (
             <p className="caption-from">
-              {senderContact && <Avatar contact={senderContact} size="1.6em" />}
+              {senderContact && <Avatar contact={senderContact} size="calc(var(--avatar) * 0.55)" />}
               {cur.item.source === "google_photos" ? sender : T.from(sender)}
             </p>
           )}

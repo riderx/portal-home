@@ -341,9 +341,9 @@ function SlideVideo({ src, poster, fit, playing }: { src: string; poster: string
 function NoteSign({ sender, label }: { sender: string; label: string }) {
   const c = useStore((s) => s.contacts.find((x) => x.name.toLowerCase() === sender.toLowerCase()) || null);
   return (
-    <p className="note-sign">
-      {c && <Avatar contact={c} size="1.8em" />}
-      {label}
-    </p>
+    <div className="note-from">
+      {c && <Avatar contact={c} size="calc(var(--avatar) * 0.8)" />}
+      <p className="note-sign">{label}</p>
+    </div>
   );
 }

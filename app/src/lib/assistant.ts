@@ -266,6 +266,11 @@ export function closeAssistant() {
  * ("Bonjour, avez-vous pris votre comprimé ?"), then it is a normal conversation. Returns false when the
  * hub cannot be reached (the caller falls back to the plain reminder screen).
  */
+/** "Répondre" on a family message: the assistant asks what to answer, then sends it (hub tool send_message). */
+export function startReply(to: string, text: string) {
+  void startCheckIn({ type: "reply", to, text: text.slice(0, 300) } as never, () => undefined);
+}
+
 export async function startCheckIn(trigger: { type: "reminder"; text: string; time: string; repeat: number }, onClose: (answered: boolean) => void) {
   if (!canUseAssistant()) return false;
   clearCloseTimer();

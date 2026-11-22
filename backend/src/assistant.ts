@@ -148,6 +148,15 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     input_schema: obj({ id: { type: "string" } }),
   },
   {
+    name: "send_message",
+    description:
+      "Send his message to a family member on Telegram (e.g. a reply to their message, or 'dis à Martin que…'). " +
+      "Write it in his words, first person, as he said it (fix only obvious speech-recognition errors). If you don't know " +
+      "what to say yet, ask him first. After sending, confirm in a few words ('C'est envoyé à Martin').",
+    strict: true,
+    input_schema: obj({ to: { type: "string", description: "Contact name from the list" }, text: { type: "string" } }),
+  },
+  {
     name: "notify_family",
     description:
       "Send a message to the family on Telegram (everyone who joined the family bot). Use it when: he refuses or keeps " +
@@ -439,6 +448,16 @@ async function runTool(
       const r = await env.DB.prepare("DELETE FROM memory WHERE id=?1").bind(String(input.id)).run();
       return (r.meta.changes ?? 0) > 0 ? "Forgotten." : "No such memory id.";
     }
+    case "send_message": {
+      const matches = findContact(contacts, String(input.to ?? ""));
+      if (matches.length !== 1) return matches.length ? `Ambiguous: ${matches.map((c) => c.name).join(", ")}.` : `No contact "${input.to}".`;
+      const row = await env.DB.prepare("SELECT telegram_chat_id FROM contacts WHERE id=?1").bind(matches[0].id).first<{ telegram_chat_id: string | null }>();
+      const text = String(input.text ?? "").trim().slice(0, 1500);
+      if (!text) return "Nothing to send: ask him what to say.";
+      if (!row?.telegram_chat_id || !env.TELEGRAM_BOT_TOKEN) return `${matches[0].name} can't receive messages (not on Telegram).`;
+      await sendTelegram(env, row.telegram_chat_id, `💬 ${settings(env).grandpaName} : ${text}`);
+      return `Sent to ${matches[0].name}.`;
+    }
     case "notify_family": {
       const level = ["info", "concern", "urgent"].includes(String(input.level)) ? String(input.level) : "info";
       const message = String(input.message ?? "").trim().slice(0, 1500);
@@ -644,7 +663,7 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
   const audio = form.get("audio");
   if (!transcript && audio && typeof audio !== "string") transcript = await transcribe(env, await audio.arrayBuffer());
   // The device can start a conversation itself (a reminder is due): no speech, a trigger instead.
-  let trigger: { type?: string; text?: string; time?: string; repeat?: number } | null = null;
+  let trigger: { type?: string; text?: string; time?: string; repeat?: number; to?: string } | null = null;
   try {
     trigger = form.get("trigger") ? JSON.parse(String(form.get("trigger"))) : null;
   } catch {
@@ -661,7 +680,11 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
   ];
   const userTurn = transcript
     ? transcript
-    : `[Device event, not spoken by anyone: the reminder "${trigger?.text ?? ""}" (${trigger?.time ?? ""}) is due now` +
+    : trigger?.type === "reply"
+      ? `[Device event, not spoken by anyone: he tapped "Répondre" on the message from ${(trigger as { to?: string }).to ?? "a relative"}` +
+        `${trigger.text ? ` ("${trigger.text}")` : ""}. Ask him kindly what he wants to answer (one short question, e.g. ` +
+        `"Que voulez-vous répondre à ${(trigger as { to?: string }).to ?? "votre proche"} ?"). When he says it, send it with send_message.]`
+      : `[Device event, not spoken by anyone: the reminder "${trigger?.text ?? ""}" (${trigger?.time ?? ""}) is due now` +
       `${trigger?.repeat ? `; this is attempt ${trigger.repeat + 1}, he did not answer before` : ""}. ` +
       `Start the conversation yourself: greet him by his name and ask kindly whether he has done it ` +
       `(e.g. "${settings(env).language === "fr" ? "Bonjour, avez-vous pris votre comprimé ?" : "Hello, did you take your pill?"}"). ` +
