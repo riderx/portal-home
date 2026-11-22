@@ -10,14 +10,16 @@ export const callPage = (room: string) => `<!doctype html>
   #local { position:fixed; right:16px; bottom:110px; width:24vw; max-width:260px; aspect-ratio:3/4; object-fit:cover;
            border-radius:16px; border:3px solid #fff3; transform:scaleX(-1); background:#222; }
   #status { position:fixed; top:40%; left:0; right:0; text-align:center; font-size:clamp(24px,5vw,56px); text-shadow:0 2px 8px #000; }
-  #bar { position:fixed; left:0; right:0; bottom:20px; display:flex; gap:16px; justify-content:center; }
-  button { border:0; border-radius:999px; font-size:22px; padding:18px 28px; color:#fff; background:#ffffff26; }
-  #hang { background:#d92d20; font-weight:700; padding:18px 40px; }
+  #bar { position:fixed; left:12px; right:12px; bottom:calc(16px + env(safe-area-inset-bottom)); display:flex; gap:10px;
+         justify-content:center; flex-wrap:wrap; }
+  button { border:0; border-radius:999px; font-size:clamp(15px,4vw,22px); padding:12px 20px; color:#fff; background:#ffffff26; }
+  #hang { background:#d92d20; font-weight:700; padding:12px 28px; }
+  @media (max-width: 600px) { #local { width:30vw; bottom:96px; } }
   body.grandpa #bar { display:none; } /* Portal shows its own native hang-up button */
 </style></head>
 <body>
-<video id="remote" autoplay playsinline></video>
-<video id="local" autoplay playsinline muted></video>
+<video id="remote" autoplay playsinline poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+<video id="local" autoplay playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
 <div id="status">Connexion…</div>
 <div id="bar"><button id="mute">Micro</button><button id="cam">Caméra</button><button id="hang">Raccrocher</button></div>
 <script>
@@ -36,7 +38,7 @@ async function start() {
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-  } catch (e) { say("Camera/microphone blocked: " + e.message); return; }
+  } catch (e) { say("Caméra ou micro bloqués : " + e.message); return; }
   document.getElementById("local").srcObject = localStream;
 
   pc = new RTCPeerConnection({ iceServers: ice.iceServers });

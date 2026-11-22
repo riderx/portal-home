@@ -59,19 +59,24 @@ export async function setCallStatus(env: Env, callId: string, status: string) {
 export async function iceServers(env: Env): Promise<RTCIceServerLike[]> {
   const stun: RTCIceServerLike[] = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   if (!env.TURN_KEY_ID || !env.TURN_API_TOKEN) return stun;
-  try {
-    const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${env.TURN_API_TOKEN}`, "content-type": "application/json" },
-      body: JSON.stringify({ ttl: 86400 }),
-    });
-    if (!res.ok) throw new Error(`turn ${res.status}`);
-    const data = (await res.json()) as { iceServers: RTCIceServerLike | RTCIceServerLike[] };
-    return Array.isArray(data.iceServers) ? data.iceServers : [data.iceServers];
-  } catch (e) {
-    console.error("TURN credentials failed", e);
-    return stun;
+  const headers = { authorization: `Bearer ${env.TURN_API_TOKEN}`, "content-type": "application/json" };
+  const base = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials`;
+  // Two Cloudflare endpoints exist: generate-ice-servers (array) and the older generate (single object).
+  for (const path of ["generate-ice-servers", "generate"]) {
+    try {
+      const res = await fetch(`${base}/${path}`, { method: "POST", headers, body: JSON.stringify({ ttl: 86400 }) });
+      if (!res.ok) {
+        console.error("TURN", path, res.status, (await res.text()).slice(0, 200));
+        continue;
+      }
+      const data = (await res.json()) as { iceServers: RTCIceServerLike | RTCIceServerLike[] };
+      const list = Array.isArray(data.iceServers) ? data.iceServers : [data.iceServers];
+      return [...stun, ...list];
+    } catch (e) {
+      console.error("TURN credentials failed", path, e);
+    }
   }
+  return stun;
 }
 
 interface RTCIceServerLike {
