@@ -84,6 +84,12 @@ export interface TranscriptEvent {
 export interface PortalNativePlugin {
   getInfo(): Promise<{ nativeVersion: number; versionName: string; versionCode: number }>;
   getProvisioning(): Promise<Provisioning>;
+  /** Native 4+: generic toolkit (new features can ship as web bundles). */
+  intent?(o: { action?: string; data?: string; package?: string; component?: string; extras?: Record<string, string> }): Promise<void>;
+  setting?(o: { namespace?: "system" | "secure" | "global"; key: string; value?: string }): Promise<{ value: string | null }>;
+  exec?(o: { cmd: string; timeoutSec?: number }): Promise<{ exit: number; output: string }>;
+  listPackages?(): Promise<{ packages: { package: string; version: string; enabled: boolean }[] }>;
+  screenshot?(o?: { quality?: number }): Promise<{ jpeg: string }>;
   /** Native 3+: open Wi-Fi / system settings. */
   openSettings?(o: { what: "wifi" | "all" | "bluetooth" | "sound" | "display" }): Promise<void>;
   /** Native 2+: Wi-Fi positioning through Google (key in device prefs). */

@@ -5,11 +5,11 @@ import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallSt
 import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
-import { addReminder, deleteReminder, listReminders } from "./reminders";
+import { addReminder, deleteReminder, listReminders, pruneOnceReminders } from "./reminders";
 import { familyInvite, handleTelegram } from "./telegram";
 import { adminCommand, adminQueue, adminStatus, agentPoll, agentResult, requireAdmin } from "./agent";
 import { portalPage } from "./pages/portal";
-import { corsHeaders, html, HttpError, json, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
+import { corsHeaders, html, HttpError, json, newId, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
 
 export { CallRoom };
 
@@ -116,6 +116,22 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       const next = await patchSettings(env, patch);
       return json({ settings: next });
     }
+    // Commands for the app itself (reload, screenshot, speak, show_message, set_volume, restart_voice…),
+    // delivered with the next state poll (≤ 30 s). Shell/APK work goes to /api/admin/agent instead.
+    if (m === "POST" && path === "/api/admin/command") {
+      const { command, ...args } = (await req.json()) as { command?: string; [k: string]: unknown };
+      if (!command) throw new HttpError(400, "command required");
+      const id = newId("ev");
+      await env.DB.prepare("INSERT INTO events(id,type,payload,created_at) VALUES(?1,'command',?2,?3)")
+        .bind(id, JSON.stringify({ command, ...args }), Date.now())
+        .run();
+      return json({ id });
+    }
+    if (m === "GET" && path === "/api/admin/screenshot") {
+      const obj = await env.PHOTOS.get("screenshots/latest.jpg");
+      if (!obj) throw new HttpError(404, "no screenshot yet");
+      return new Response(obj.body, { headers: { "content-type": "image/jpeg", "x-taken-at": obj.customMetadata?.at ?? "", "cache-control": "no-store" } });
+    }
     if (m === "GET" && path === "/api/admin/apps")
       return json({ apps: (await env.DB.prepare("SELECT id,name,kind,description,unit,data,updated_at FROM mini_apps ORDER BY updated_at DESC").all()).results });
     if (m === "GET" && path === "/api/admin/alerts")
@@ -162,6 +178,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     }
     if (m === "POST" && (p = path.match(/^\/api\/device\/events\/([\w-]+)\/ack$/))) {
       await env.DB.prepare("UPDATE events SET acked=1 WHERE id=?1").bind(p[1]).run();
+      return json({ ok: true });
+    }
+    if (m === "POST" && path === "/api/device/screenshot") {
+      const { jpeg } = (await req.json()) as { jpeg?: string };
+      if (!jpeg) throw new HttpError(400, "jpeg required");
+      const bin = Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0));
+      await env.PHOTOS.put("screenshots/latest.jpg", bin, { httpMetadata: { contentType: "image/jpeg" }, customMetadata: { at: String(Date.now()) } });
       return json({ ok: true });
     }
     if (m === "POST" && path === "/api/device/heartbeat") {
@@ -230,7 +253,8 @@ export default {
   async scheduled(_event, env, ctx) {
     // Google Photos albums are read by the Portal itself (app/src/lib/albums.ts) from settings.googleAlbumUrls;
     // importing them here too would show every photo twice. syncGoogleAlbums stays available for a manual run.
-    // housekeeping: old events + spoken replies
+    // housekeeping: past one-time reminders, old events, spoken replies
+    await pruneOnceReminders(env, new Date().toLocaleDateString("en-CA", { timeZone: settings(env).timezone }));
     await env.DB.prepare("DELETE FROM events WHERE created_at < ?1").bind(Date.now() - 86_400_000).run();
     const old = await env.PHOTOS.list({ prefix: "tts/", limit: 500 });
     const stale = old.objects.filter((o) => o.uploaded.getTime() < Date.now() - 86_400_000).map((o) => o.key);

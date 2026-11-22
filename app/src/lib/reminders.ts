@@ -18,8 +18,10 @@ let repeatTimer: number | null = null;
 let spokenCount = 0;
 let queue: Reminder[] = [];
 
-export function matchesDay(days: string, wd: ZonedParts["weekday"]): boolean {
+/** days: daily | weekdays | weekends | "mon,wed" | "once:YYYY-MM-DD" (one-time; needs the date). */
+export function matchesDay(days: string, wd: ZonedParts["weekday"], date?: string): boolean {
   const d = (days || "daily").toLowerCase().trim();
+  if (d.startsWith("once:")) return !!date && d.slice(5) === date;
   if (d === "daily" || d === "") return true;
   if (d === "weekdays") return !["sat", "sun"].includes(wd);
   if (d === "weekends") return ["sat", "sun"].includes(wd);
@@ -32,6 +34,11 @@ export function matchesDay(days: string, wd: ZonedParts["weekday"]): boolean {
 export function daysLabel(days: string): string {
   const d = (days || "daily").toLowerCase();
   const L = t();
+  if (d.startsWith("once:")) {
+    const dt = new Date(d.slice(5) + "T12:00:00");
+    const today = new Date();
+    return dt.toDateString() === today.toDateString() ? "Aujourd'hui" : dt.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  }
   if (d === "daily") return L.everyDay;
   if (d === "mon,tue,wed,thu,fri" || d === "weekdays") return L.weekdays;
   if (d === "sat,sun" || d === "weekends") return L.weekends;
@@ -73,7 +80,8 @@ export function tickReminders(now = Date.now()) {
   const nowMin = p.hour * 60 + p.minute;
   for (const r of s.reminders) {
     const m = minutesOf(r.time);
-    if (m < 0 || !matchesDay(r.days, p.weekday)) continue;
+    const ymd = `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+    if (m < 0 || !matchesDay(r.days, p.weekday, ymd)) continue;
     if (nowMin < m || nowMin - m > CATCH_UP_MIN) continue;
     const k = firedKey(r, p);
     if (fired[k]) continue;

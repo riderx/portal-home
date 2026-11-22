@@ -15,6 +15,7 @@ import { refreshVoiceStatus, syncVoice } from "./voice";
 import { tickReminders } from "./reminders";
 import { albumItems, refreshAlbums } from "./albums";
 import { cachedLocation, detectLocation } from "./location";
+import { onFeed } from "./notify";
 import type { FeedItem, Settings } from "../types";
 
 const K_HANDLED = "ph.events.handled.v1";
@@ -115,6 +116,7 @@ export async function refreshFeed(version?: number) {
     const v = version ?? getState().feedVersion;
     setState({ feedVersion: v });
     publishFeed(r.items || []);
+    onFeed(r.items || []);
     saveFeed(v, r.items || []);
     void prunePhotoCache(getState().feed);
   } catch (e) {
@@ -158,6 +160,12 @@ async function runEvent(ev: HubEvent) {
   if (ev.type !== "command") return;
   const lang = langOf(getState().settings.language);
   switch (ev.command) {
+    case "screenshot": {
+      // Remote screenshot (no USB needed): POST /api/admin/command {"command":"screenshot"}.
+      const shot = await PortalNative.screenshot!({ quality: 70 });
+      await hub.uploadScreenshot(shot.jpeg);
+      break;
+    }
     case "reload":
       await flush();
       await reloadApp();

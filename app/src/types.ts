@@ -83,6 +83,8 @@ export interface FeedItem {
   source?: "telegram" | "upload" | "google_photos" | string;
   createdAt: number;
   takenAt?: number | null;
+  /** Family messages: read by voice ("lis-moi mes messages") → no "new" badge, no announcement. */
+  read?: boolean;
   /** Pixel size when known up front (Google Photos albums): lets the slideshow plan collages. */
   width?: number;
   height?: number;

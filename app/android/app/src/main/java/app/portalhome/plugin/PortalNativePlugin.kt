@@ -71,6 +71,108 @@ class PortalNativePlugin : Plugin() {
             .put("versionCode", if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode))
     }
 
+    // ---------- Generic native toolkit (native 4): lets new features ship as web bundles (Capgo) ----------
+
+    /** Start any activity: {action?, data?, package?, component?, extras?: {k: string}}. */
+    @PluginMethod
+    fun intent(call: PluginCall) {
+        try {
+            val i = Intent(call.getString("action") ?: Intent.ACTION_VIEW)
+            call.getString("data")?.let { i.data = android.net.Uri.parse(it) }
+            call.getString("package")?.let { i.setPackage(it) }
+            call.getString("component")?.let { i.component = android.content.ComponentName.unflattenFromString(it) }
+            call.getObject("extras")?.let { ex -> ex.keys().forEach { k -> i.putExtra(k, ex.getString(k)) } }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(i)
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject(e.message ?: e.toString())
+        }
+    }
+
+    /** Android settings: {namespace: system|secure|global, key, value?}. Writes need WRITE_SETTINGS / WRITE_SECURE_SETTINGS. */
+    @PluginMethod
+    fun setting(call: PluginCall) {
+        val ns = call.getString("namespace", "system")!!
+        val key = call.getString("key") ?: return call.reject("key required")
+        val value = call.getString("value")
+        val r = context.contentResolver
+        try {
+            if (value != null) {
+                when (ns) {
+                    "secure" -> Settings.Secure.putString(r, key, value)
+                    "global" -> Settings.Global.putString(r, key, value)
+                    else -> Settings.System.putString(r, key, value)
+                }
+            }
+            val cur = when (ns) {
+                "secure" -> Settings.Secure.getString(r, key)
+                "global" -> Settings.Global.getString(r, key)
+                else -> Settings.System.getString(r, key)
+            }
+            call.resolve(JSObject().put("value", cur ?: JSObject.NULL))
+        } catch (e: Exception) {
+            call.reject(e.message ?: e.toString())
+        }
+    }
+
+    /** Shell command as the app's uid (has DUMP/READ_LOGS): {cmd, timeoutSec?} → {exit, output}. */
+    @PluginMethod
+    fun exec(call: PluginCall) {
+        val cmd = call.getString("cmd") ?: return call.reject("cmd required")
+        val timeout = (call.getInt("timeoutSec") ?: 30).toLong()
+        io.execute {
+            try {
+                val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+                val out = StringBuilder()
+                val reader = Thread { p.inputStream.bufferedReader().forEachLine { if (out.length < 200_000) out.append(it).append('\n') } }
+                reader.start()
+                val done = p.waitFor(timeout, java.util.concurrent.TimeUnit.SECONDS)
+                if (!done) p.destroyForcibly()
+                reader.join(1000)
+                call.resolve(JSObject().put("exit", if (done) p.exitValue() else -1).put("output", out.toString()))
+            } catch (e: Exception) {
+                call.reject(e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** Installed packages: [{package, version, enabled}]. */
+    @PluginMethod
+    fun listPackages(call: PluginCall) {
+        val arr = com.getcapacitor.JSArray()
+        for (p in context.packageManager.getInstalledPackages(0)) {
+            arr.put(JSObject().put("package", p.packageName).put("version", p.versionName ?: "").put("enabled", p.applicationInfo?.enabled ?: true))
+        }
+        call.resolve(JSObject().put("packages", arr))
+    }
+
+    /** JPEG of the app's own screen (PixelCopy of the window, WebView included) as base64. */
+    @PluginMethod
+    fun screenshot(call: PluginCall) {
+        val quality = call.getInt("quality") ?: 70
+        activity.runOnUiThread {
+            try {
+                val w = activity.window
+                val v = w.decorView
+                val bmp = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+                android.view.PixelCopy.request(w, bmp, { res ->
+                    if (res != android.view.PixelCopy.SUCCESS) {
+                        call.reject("PixelCopy failed $res"); return@request
+                    }
+                    io.execute {
+                        val out = java.io.ByteArrayOutputStream()
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                        bmp.recycle()
+                        call.resolve(JSObject().put("jpeg", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)))
+                    }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            } catch (e: Exception) {
+                call.reject(e.message ?: e.toString())
+            }
+        }
+    }
+
     /** Opens Android/Meta system settings (Wi-Fi, or everything). Back returns to the home screen. */
     @PluginMethod
     fun openSettings(call: PluginCall) {

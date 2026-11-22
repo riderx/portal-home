@@ -15,6 +15,24 @@ export interface PhotoRow {
   sender: string | null;
   created_at: number;
   taken_at: number | null;
+  read_at?: number | null;
+}
+
+/** Messages from the family (Telegram / family page), newest first; unread ones flagged. */
+export async function familyMessages(env: Env, onlyUnread: boolean, limit = 5) {
+  const { results } = await env.DB.prepare(
+    `SELECT id,kind,sender,caption,text,created_at,read_at FROM photos WHERE source IN ('telegram','upload')` +
+      `${onlyUnread ? " AND read_at IS NULL" : ""} ORDER BY created_at DESC LIMIT ?1`,
+  )
+    .bind(limit)
+    .all<PhotoRow>();
+  return results;
+}
+
+export async function markMessagesRead(env: Env) {
+  const r = await env.DB.prepare("UPDATE photos SET read_at=?1 WHERE source IN ('telegram','upload') AND read_at IS NULL").bind(Date.now()).run();
+  if ((r.meta.changes ?? 0) > 0) await bumpFeedVersion(env);
+  return r.meta.changes ?? 0;
 }
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -128,6 +146,7 @@ async function toItem(env: Env, origin: string, r: PhotoRow) {
     source: r.source,
     createdAt: r.created_at,
     takenAt: r.taken_at,
+    read: !!r.read_at,
   };
 }
 

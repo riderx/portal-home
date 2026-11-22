@@ -126,6 +126,7 @@ const mockHub: HubApi = {
     await new Promise((r) => setTimeout(r, 1200));
     return reply(String(form.get("text") || ""));
   },
+  async uploadScreenshot() {},
   async heartbeat(b) {
     console.debug("[mock hub] heartbeat", b);
   },

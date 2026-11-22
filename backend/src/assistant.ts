@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
 import { createOutgoingCall } from "./calls";
-import { recentCaptions } from "./photos";
+import { familyMessages, markMessagesRead, recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
@@ -71,11 +71,16 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "add_reminder",
-    description: "Create a recurring spoken reminder on the frame (medicine, appointments, calls…).",
+    description:
+      "Create a spoken reminder on the frame (medicine, appointments, calls…). Recurring: time + days. One-time: " +
+      "in_minutes ('rappelle-moi dans 5 minutes de…') or date + time ('demain à 10h', 'le 3 décembre'). " +
+      "When it is due, the Portal starts a conversation and asks him about it.",
     strict: true,
     input_schema: obj({
-      time: { type: "string", description: "24h local time HH:MM" },
-      days: { type: "string", description: "'daily' or comma list like 'mon,wed,fri'" },
+      time: { type: ["string", "null"], description: "24h local time HH:MM (null when in_minutes is used)" },
+      days: { type: ["string", "null"], description: "'daily', 'weekdays', or 'mon,wed,fri'; null for a one-time reminder" },
+      in_minutes: { type: ["integer", "null"], description: "One-time, this many minutes from now" },
+      date: { type: ["string", "null"], description: "One-time, YYYY-MM-DD" },
       text: { type: "string", description: "What to remind, phrased for him, short" },
     }),
   },
@@ -161,6 +166,28 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       "the postcode or region if they said it, to find the right town.",
     strict: true,
     input_schema: obj({ town: { type: "string" }, region: { type: ["string", "null"] } }),
+  },
+  {
+    name: "show_notifications",
+    description:
+      "Show his notification list on screen: new family messages and today's upcoming reminders (and the next ones). " +
+      "Use for 'mes notifications', 'qu'est-ce que j'ai aujourd'hui', 'mes rappels'. He can then ask to delete a reminder " +
+      "(delete_reminder), add one, or mark messages read.",
+    input_schema: obj({}),
+  },
+  {
+    name: "read_messages",
+    description:
+      "Get the family's messages and photos sent to the Portal (Telegram), newest first, and show them on screen. " +
+      "Use when he asks for his messages, who wrote, what they said. Read them aloud warmly (who, when, what). " +
+      "only_unread=true for 'new messages'. After reading them aloud, call mark_messages_read.",
+    strict: true,
+    input_schema: obj({ only_unread: { type: "boolean" } }),
+  },
+  {
+    name: "mark_messages_read",
+    description: "Mark all family messages as read (after reading them to him, or when he says so).",
+    input_schema: obj({}),
   },
   {
     name: "create_mini_app",
@@ -342,14 +369,25 @@ async function runTool(
       return "Showing photos.";
     }
     case "add_reminder": {
-      const r = await addReminder(env, {
-        time: String(input.time),
-        days: String(input.days ?? "daily"),
-        text: String(input.text),
-        createdBy: "voice",
-      });
+      const tz = settings(env).timezone;
+      let time = typeof input.time === "string" ? input.time : "";
+      let days = typeof input.days === "string" ? input.days : "daily";
+      const local = (t: number) => {
+        const p = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+          .formatToParts(new Date(t))
+          .reduce<Record<string, string>>((a, x) => ((a[x.type] = x.value), a), {});
+        return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+      };
+      if (typeof input.in_minutes === "number" && input.in_minutes > 0) {
+        const at = local(Date.now() + Math.round(input.in_minutes) * 60_000);
+        time = at.time;
+        days = `once:${at.date}`;
+      } else if (typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+        days = `once:${input.date}`;
+      }
+      const r = await addReminder(env, { time, days, text: String(input.text), createdBy: "voice" });
       actions.push({ type: "reminders_changed" });
-      return `Reminder ${r.id} saved: ${r.time} ${r.days} — ${r.text}`;
+      return `Reminder ${r.id} saved: ${r.time} ${r.days.startsWith("once:") ? `on ${r.days.slice(5)} (one time)` : r.days} — ${r.text}`;
     }
     case "list_reminders": {
       const list = await listReminders(env);
@@ -412,6 +450,54 @@ async function runTool(
       const who = settings(env).grandpaName;
       await Promise.all(results.map((r) => sendTelegram(env, r.chat, `${icon} Portal de ${who} : ${message}`)));
       return `Sent to ${results.length} family member(s).`;
+    }
+    case "show_notifications": {
+      const tz = settings(env).timezone;
+      const now = new Intl.DateTimeFormat("en-CA", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+      const [msgs, rems] = await Promise.all([familyMessages(env, true, 3), listReminders(env)]);
+      const upcoming = rems
+        .filter((r) => (r.days.startsWith("once:") ? r.days.slice(5) > today || (r.days.slice(5) === today && r.time >= now) : true))
+        .sort((a, b) => (a.time >= now ? 0 : 1) - (b.time >= now ? 0 : 1) || a.time.localeCompare(b.time));
+      const items = [
+        ...msgs.map((m) => ({ label: `Message de ${m.sender ?? "la famille"}`.slice(0, 40), value: "Nouveau", detail: (m.text ?? m.caption ?? "photo").slice(0, 90) })),
+        ...upcoming.map((r) => ({ label: r.text.slice(0, 40), value: r.time.replace(":", "h"), detail: r.days.startsWith("once:") ? (r.days.slice(5) === today ? "aujourd'hui" : r.days.slice(5)) : r.days === "daily" ? "tous les jours" : r.days })),
+      ].slice(0, 5);
+      actions.push({
+        type: "show_card",
+        card: { kind: "list", title: "Vos notifications", subtitle: items.length ? null : "Rien pour l'instant", items, points: null, unit: null, value: null },
+      });
+      return `Unread messages: ${msgs.length}. Reminders: ${upcoming.map((r) => `${r.id} ${r.time} ${r.days}: ${r.text}`).join("; ") || "none"}.`;
+    }
+    case "read_messages": {
+      const tz = settings(env).timezone;
+      const rows = await familyMessages(env, input.only_unread === true, 5);
+      if (!rows.length) return input.only_unread ? "No new messages." : "No messages yet.";
+      const when = (t: number) => new Date(t).toLocaleString("fr-FR", { timeZone: tz, weekday: "long", hour: "2-digit", minute: "2-digit" });
+      actions.push({
+        type: "show_card",
+        card: {
+          kind: "list",
+          title: input.only_unread ? "Nouveaux messages" : "Vos messages",
+          subtitle: null,
+          items: rows.map((r) => ({
+            label: (r.sender ?? "Famille").slice(0, 40),
+            value: r.read_at ? null : "Nouveau",
+            detail: (r.kind === "photo" ? `📷 ${r.text || r.caption || "une photo"}` : r.text ?? "").slice(0, 90),
+          })),
+          points: null,
+          unit: null,
+          value: null,
+        },
+      });
+      return rows
+        .map((r) => `${r.read_at ? "" : "[NEW] "}${r.sender ?? "family"}, ${when(r.created_at)}: ${r.kind === "photo" ? `a photo${r.text ? ` ("${r.text}")` : ""}${r.caption ? ` — ${r.caption}` : ""}` : `"${r.text}"`}`)
+        .join("\n");
+    }
+    case "mark_messages_read": {
+      const n = await markMessagesRead(env);
+      actions.push({ type: "settings_changed" }); // the Portal refetches its feed: the "new" badges go away
+      return n ? `${n} message(s) marked read.` : "Nothing was unread.";
     }
     case "create_mini_app": {
       const kind = (["list", "tracker", "counter", "note"].includes(String(input.kind)) ? input.kind : "list") as MiniKind;

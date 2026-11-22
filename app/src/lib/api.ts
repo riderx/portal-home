@@ -7,6 +7,7 @@ export interface HubApi {
   getFeed(limit?: number): Promise<{ items: FeedItem[] }>;
   assistant(form: FormData): Promise<AssistantResponse>;
   heartbeat(body: unknown): Promise<void>;
+  uploadScreenshot(jpegBase64: string): Promise<void>;
   log(entries: unknown[]): Promise<void>;
   ack(eventId: string): Promise<void>;
   startWebCall(contactId: string): Promise<{ callId: string; roomUrl: string }>;
@@ -49,6 +50,7 @@ export const httpHub: HubApi = {
   getFeed: (limit = 500) => request<{ items: FeedItem[] }>(`/api/device/feed?limit=${limit}`, {}, 30000),
   assistant: (form) => request<AssistantResponse>("/api/device/assistant", { method: "POST", body: form }, 45000),
   heartbeat: (body) => request<void>("/api/device/heartbeat", { method: "POST", body: JSON.stringify(body) }),
+  uploadScreenshot: (jpeg) => request<void>("/api/device/screenshot", { method: "POST", body: JSON.stringify({ jpeg }) }),
   log: (entries) => request<void>("/api/device/log", { method: "POST", body: JSON.stringify(entries) }),
   ack: (id) => request<void>(`/api/device/events/${encodeURIComponent(id)}/ack`, { method: "POST", body: "{}" }),
   startWebCall: (contactId) => request("/api/device/call", { method: "POST", body: JSON.stringify({ contactId }) }),
