@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auto_confirm_desc">Portal Home updater: confirms its own remote updates automatically.</string>
+</resources>

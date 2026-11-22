@@ -8,11 +8,14 @@ export function requireAdmin(req: Request, env: Env) {
 }
 
 export async function agentPoll(req: Request, env: Env) {
-  const body = (await req.json().catch(() => ({}))) as { info?: unknown; log?: string };
+  const body = (await req.json().catch(() => ({}))) as { info?: { package?: string; role?: string }; log?: string };
   const now = Date.now();
+  // Two agents may poll: the one inside the main app ("app") and the standalone updater ("updater").
+  const role = body.info?.role === "updater" ? "updater" : "app";
   const stmts = [
-    env.DB.prepare("INSERT INTO kv(key,value) VALUES('agentInfo',?1) ON CONFLICT(key) DO UPDATE SET value=?1").bind(
+    env.DB.prepare("INSERT INTO kv(key,value) VALUES(?2,?1) ON CONFLICT(key) DO UPDATE SET value=?1").bind(
       JSON.stringify({ at: now, ...(body.info as object) }),
+      role === "updater" ? "agentInfo:updater" : "agentInfo",
     ),
   ];
   if (body.log) stmts.push(env.DB.prepare("INSERT INTO device_logs(at,text) VALUES(?1,?2)").bind(now, body.log.slice(0, 20000)));
@@ -24,12 +27,22 @@ export async function agentPoll(req: Request, env: Env) {
   )
     .bind(now - 180_000, now - 3_600_000)
     .run();
-  const { results } = await env.DB.prepare(
-    "SELECT id,type,payload FROM agent_commands WHERE status='pending' ORDER BY created_at LIMIT 10",
+  const { results: all } = await env.DB.prepare(
+    "SELECT id,type,payload FROM agent_commands WHERE status='pending' ORDER BY created_at LIMIT 20",
   ).all<{ id: string; type: string; payload: string }>();
+  // A command can name its agent with "target": "updater" | "app"; otherwise the first agent to poll takes it.
+  const mine = all.filter((r) => {
+    const t = (JSON.parse(r.payload) as { target?: string }).target;
+    return !t || t === role;
+  }).slice(0, 10);
+  const results = mine;
   if (results.length)
     await env.DB.batch(results.map((r) => env.DB.prepare("UPDATE agent_commands SET status='sent' WHERE id=?1").bind(r.id)));
+  // Watchdog input for the updater: seconds since the main app's last heartbeat.
+  const hb = await env.DB.prepare("SELECT value FROM kv WHERE key='heartbeat'").first<{ value: string }>();
+  const hbAt = hb ? Number((JSON.parse(hb.value) as { at?: number }).at ?? 0) : 0;
   return json({
+    appAgeSec: hbAt ? Math.round((now - hbAt) / 1000) : -1,
     pollSeconds: results.length ? 3 : 15,
     commands: results.map((r) => ({ id: r.id, type: r.type, ...JSON.parse(r.payload) })),
   });
@@ -65,5 +78,14 @@ export async function adminStatus(env: Env) {
   const { results: cmds } = await env.DB.prepare(
     "SELECT id,type,status,created_at,done_at,substr(output,1,300) AS output FROM agent_commands ORDER BY created_at DESC LIMIT 10",
   ).all();
-  return json({ now: Date.now(), agent: info ? JSON.parse(info.value) : null, logs, commands: cmds });
+  const upd = await env.DB.prepare("SELECT value FROM kv WHERE key='agentInfo:updater'").first<{ value: string }>();
+  const hb = await env.DB.prepare("SELECT value FROM kv WHERE key='heartbeat'").first<{ value: string }>();
+  return json({
+    now: Date.now(),
+    agent: info ? JSON.parse(info.value) : null,
+    updater: upd ? JSON.parse(upd.value) : null,
+    app: hb ? JSON.parse(hb.value) : null,
+    logs,
+    commands: cmds,
+  });
 }

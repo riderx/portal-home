@@ -7,6 +7,7 @@ import { recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
+import { createApp, deleteApp, findApp, listApps, summary, toCard, updateApp, type MiniKind } from "./miniapps";
 
 type Action =
   | { type: "start_call"; callId: string; contactName: string; roomUrl: string }
@@ -78,7 +79,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       text: { type: "string", description: "What to remind, phrased for him, short" },
     }),
   },
-  { name: "list_reminders", description: "List current reminders with their ids.", strict: true, input_schema: obj({}) },
+  { name: "list_reminders", description: "List current reminders with their ids.", input_schema: obj({}) },
   {
     name: "delete_reminder",
     description: "Delete a reminder by id (call list_reminders first to find the id).",
@@ -97,8 +98,8 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     strict: true,
     input_schema: obj({ level: { type: "integer" } }),
   },
-  { name: "go_home", description: "Return to the home screen (clock + photos).", strict: true, input_schema: obj({}) },
-  { name: "end_call", description: "Hang up the current video call.", strict: true, input_schema: obj({}) },
+  { name: "go_home", description: "Return to the home screen (clock + photos).", input_schema: obj({}) },
+  { name: "end_call", description: "Hang up the current video call.", input_schema: obj({}) },
   {
     name: "show_card",
     description:
@@ -162,12 +163,55 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     input_schema: obj({ town: { type: "string" }, region: { type: ["string", "null"] } }),
   },
   {
+    name: "create_mini_app",
+    description:
+      "Create a small saved tool (a 'mini-app') when they ask for something to keep and reuse: kind 'list' (shopping list, " +
+      "things to do, packing list), 'tracker' (numbers over time: blood pressure, weight, sugar, steps; set unit), " +
+      "'counter' (a count per day: glasses of water, pills taken, walks; set unit), 'note' (text to keep: a phone number, " +
+      "the door code, a recipe). Check the existing mini-apps first and reuse one instead of making a duplicate. " +
+      "Name it simply, in their words ('Liste de courses', 'Tension'). After creating, open it with open_mini_app.",
+    strict: true,
+    input_schema: obj({
+      name: { type: "string" },
+      kind: { type: "string", enum: ["list", "tracker", "counter", "note"] },
+      description: { type: ["string", "null"] },
+      unit: { type: ["string", "null"] },
+    }),
+  },
+  {
+    name: "use_mini_app",
+    description:
+      "Change a mini-app: add_item / check_item / uncheck_item / remove_item (lists; text = the item), clear_done, " +
+      "add_entry (trackers; value = the number, text = optional note, e.g. blood pressure 13/8 → value 13, text '13/8'), " +
+      "increment (counters; value = how many, default 1), set_text (notes), clear_all. Call it once per item. " +
+      "Then open_mini_app so they see the result.",
+    strict: true,
+    input_schema: obj({
+      app: { type: "string", description: "Mini-app name or id" },
+      op: { type: "string", enum: ["add_item", "check_item", "uncheck_item", "remove_item", "clear_done", "add_entry", "increment", "set_text", "clear_all"] },
+      text: { type: ["string", "null"] },
+      value: { type: ["number", "null"] },
+    }),
+  },
+  {
+    name: "open_mini_app",
+    description: "Show a mini-app on screen (use app='all' to show the list of their mini-apps).",
+    
+    input_schema: obj({ app: { type: "string" } }),
+  },
+  {
+    name: "delete_mini_app",
+    description: "Delete a mini-app they no longer want (confirm with them first).",
+    
+    input_schema: obj({ app: { type: "string" } }),
+  },
+  {
     name: "show_family_invite",
     description:
       "Show on screen the QR code and family code that lets a relative join the family on Telegram (@ the Portal's bot): " +
       "they scan it with their phone and are in. Use when someone asks for the family code / passcode / how to join / " +
       "how to send photos to the Portal.",
-    strict: true,
+    
     input_schema: obj({}),
   },
   {
@@ -213,6 +257,9 @@ function stableSystem(env: Env) {
     `one key fact → big_number). Only skip it for pure chit-chat. The spoken reply stays short; the card can hold the details.\n` +
     `- REMEMBER: when they tell you something about themselves, their family, their health habits or tastes, save it with remember ` +
     `(no need to ask). Use what you remember naturally. If he says a remembered fact is wrong, forget it and remember the right one.\n` +
+    `- MINI-APPS: when they want to keep track of something or reuse something (a shopping list, their blood pressure, ` +
+    `glasses of water, a phone number to keep), create or update a mini-app and show it. "Mes applis" / "qu'est-ce que tu ` +
+    `sais faire ?" → open_mini_app all. Reuse existing mini-apps; never duplicate.\n` +
     `- NAMES: whenever he says how he wants to be called ("appelle-moi Jean", "je m'appelle…") or gives you a name, call set_name ` +
     `right away (it is saved for good). Never rely on the conversation alone to keep a name or a fact: save it.\n` +
     `- The conversation continues after your answer: he can just keep talking. End your reply with a short question only when it helps.\n` +
@@ -239,7 +286,7 @@ async function memories(env: Env): Promise<MemoryRow[]> {
 
 async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
   const s = settings(env);
-  const [reminders, photos, mem] = await Promise.all([listReminders(env), recentCaptions(env, 10), memories(env)]);
+  const [reminders, photos, mem, apps] = await Promise.all([listReminders(env), recentCaptions(env, 10), memories(env), listApps(env)]);
   const now = c.localTime ?? new Date().toLocaleString("en-GB", { timeZone: s.timezone });
   // A location they told us (set_location / admin) always wins over the network guess sent by the device.
   const city = s.locationFixed ? s.city : (c.location?.city || "").trim();
@@ -250,6 +297,7 @@ async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
     `${s.locationFixed ? " (told by the family, certain)" : " (guessed from the network, may be wrong: if they say otherwise, call set_location)"}.\n` +
     `Current local time: ${now} (${s.timezone}).\n` +
     `Weather: ${c.weather ?? "unknown"}.\nScreen currently showing: ${c.screen ?? "home"}.\n` +
+    `Their mini-apps (name — kind — state):\n${apps.map((a) => `${a.name} — ${a.kind} — ${summary(a, s.timezone)}`).join("\n") || "none yet"}\n` +
     `Things you remember (id: fact):\n${mem.map((m) => `${m.id}: ${m.text}`).join("\n") || "nothing yet"}\n` +
     `Family contacts (callable): ${contacts.map((x) => `${x.name}${x.relation ? ` (${x.relation})` : ""}`).join(", ") || "none yet"}.\n` +
     `Reminders: ${reminders.map((r) => `${r.time} ${r.days}: ${r.text}`).join("; ") || "none"}.\n` +
@@ -364,6 +412,49 @@ async function runTool(
       const who = settings(env).grandpaName;
       await Promise.all(results.map((r) => sendTelegram(env, r.chat, `${icon} Portal de ${who} : ${message}`)));
       return `Sent to ${results.length} family member(s).`;
+    }
+    case "create_mini_app": {
+      const kind = (["list", "tracker", "counter", "note"].includes(String(input.kind)) ? input.kind : "list") as MiniKind;
+      const name = String(input.name ?? "").trim();
+      if (!name) return "No name.";
+      const existing = await findApp(env, name);
+      if (existing) return `A mini-app "${existing.name}" (${existing.kind}) already exists: use it.`;
+      const app = await createApp(env, name, kind, typeof input.description === "string" ? input.description : null, typeof input.unit === "string" ? input.unit : null);
+      return `Created mini-app "${app.name}" (${app.kind}, id ${app.id}).`;
+    }
+    case "use_mini_app": {
+      const app = await findApp(env, String(input.app ?? ""));
+      if (!app) return `No mini-app "${input.app}". Existing: ${(await listApps(env)).map((a) => a.name).join(", ") || "none"}.`;
+      return updateApp(env, app, String(input.op), typeof input.text === "string" ? input.text : null, typeof input.value === "number" ? input.value : null, settings(env).timezone);
+    }
+    case "open_mini_app": {
+      const tz = settings(env).timezone;
+      if (String(input.app).toLowerCase() === "all") {
+        const apps = await listApps(env);
+        actions.push({
+          type: "show_card",
+          card: {
+            kind: "list",
+            title: "Vos applis",
+            subtitle: apps.length ? null : "Aucune pour l'instant",
+            items: apps.slice(0, 5).map((a) => ({ label: a.name.slice(0, 40), value: null, detail: summary(a, tz).slice(0, 90) })),
+            points: null,
+            unit: null,
+            value: null,
+          },
+        });
+        return apps.length ? `Shown: ${apps.map((a) => a.name).join(", ")}.` : "They have no mini-apps yet.";
+      }
+      const app = await findApp(env, String(input.app ?? ""));
+      if (!app) return `No mini-app "${input.app}".`;
+      actions.push({ type: "show_card", card: toCard(app, tz) as Card });
+      return `Shown ${app.name}: ${summary(app, tz)}.`;
+    }
+    case "delete_mini_app": {
+      const app = await findApp(env, String(input.app ?? ""));
+      if (!app) return `No mini-app "${input.app}".`;
+      await deleteApp(env, app.id);
+      return `Deleted ${app.name}.`;
     }
     case "show_family_invite": {
       const inv = await familyInvite(env);

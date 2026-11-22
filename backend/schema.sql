@@ -100,3 +100,15 @@ CREATE TABLE IF NOT EXISTS conversation (
   role TEXT NOT NULL,           -- user | assistant
   text TEXT NOT NULL
 );
+
+-- Mini-apps the assistant creates on request (lists, trackers, counters, notes). data = JSON state.
+CREATE TABLE IF NOT EXISTS mini_apps (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- list | tracker | counter | note
+  description TEXT,
+  unit TEXT,
+  data TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
