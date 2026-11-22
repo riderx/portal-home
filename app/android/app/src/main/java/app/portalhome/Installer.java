@@ -23,6 +23,7 @@ final class Installer {
         try (InputStream in = con.getInputStream(); OutputStream out = new FileOutputStream(apk)) { copy(in, out); }
         AgentService.log(c, "downloaded " + apk.length() + " bytes");
 
+        InstallAutoConfirmService.arm(c); // the confirmation dialog gets tapped automatically
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setSize(apk.length());

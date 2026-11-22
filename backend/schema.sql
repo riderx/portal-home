@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS contacts (
   relation TEXT,
   telegram_chat_id TEXT UNIQUE,
   photo_r2_key TEXT,
+  channel TEXT NOT NULL DEFAULT 'web',      -- web | telegram
+  favorite INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 
@@ -65,4 +67,21 @@ CREATE TABLE IF NOT EXISTS agent_commands (
 CREATE TABLE IF NOT EXISTS device_logs (
   at INTEGER NOT NULL,
   text TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS call_log (
+  id TEXT PRIMARY KEY,
+  contact_id TEXT,
+  contact_name TEXT,
+  direction TEXT NOT NULL,
+  status TEXT NOT NULL,
+  duration_sec INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+-- Things the assistant remembers about him and his family (remember / forget tools).
+CREATE TABLE IF NOT EXISTS memory (
+  id TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
 );

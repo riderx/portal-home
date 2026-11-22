@@ -11,11 +11,22 @@ import { SlideLayers, useSlideshow } from "./Slideshow";
 const DOCK_MS = 20000;
 const ADMIN_HOLD_MS = 5000;
 
+/** Morning / afternoon / evening / night: the part of the day matters as much as the hour. */
+function dayPart(h: number, fr: boolean) {
+  if (h >= 5 && h < 12) return fr ? "le matin" : "morning";
+  if (h >= 12 && h < 18) return fr ? "l’après-midi" : "afternoon";
+  if (h >= 18 && h < 22) return fr ? "le soir" : "evening";
+  return fr ? "la nuit" : "night";
+}
+
 export function Clock({ onAdmin, compact }: { onAdmin?: () => void; compact?: boolean }) {
   const now = useStore((s) => s.now);
   const tz = useStore((s) => s.settings.timezone);
   useStore((s) => s.settings.language);
   const weather = useStore((s) => s.weather);
+  const city = useStore((s) => s.settings.city);
+  const home = useStore((s) => ((s.settings as { locationFixed?: boolean }).locationFixed ? s.settings.city : ""));
+  const fr = useStore((s) => String(s.settings.language || "fr").startsWith("fr"));
   const T = useT();
   const hold = useRef<number | null>(null);
   const p = zonedParts(now, tz);
@@ -42,12 +53,19 @@ export function Clock({ onAdmin, compact }: { onAdmin?: () => void; compact?: bo
       >
         {hhmm(p)}
       </div>
-      <div className="clock-date">{formatDate(now, tz, locale())}</div>
+      <div className="clock-date">
+        {formatDate(now, tz, locale())}
+        <span className="clock-daypart"> · {dayPart(p.hour, fr)}</span>
+      </div>
+      {/* Grounding for someone who can lose track of time and place (Lewy body dementia): always say where they are. */}
+      <div className="clock-orient">{fr ? `Vous êtes chez vous${home ? `, à ${home}` : ""}.` : `You are at home${home ? `, in ${home}` : ""}.`}</div>
       {weather && (
         <div className="clock-weather">
           <Icon name={kindOf(weather.code) === "clear" && !weather.isDay ? "clearNight" : kindOf(weather.code)} className="weather-icon" />
           <span className="weather-temp">{Math.round(weather.temp)}°</span>
           <span className="weather-label">
+            {city && <span className="weather-city">{city}</span>}
+            {city ? " · " : ""}
             {weatherLabel(weather)}
             <span className="weather-minmax"> · {T.minMax(Math.round(weather.min), Math.round(weather.max))}</span>
           </span>
@@ -115,7 +133,9 @@ export function Home() {
           {cur.memoryYears > 0 && <div className="pill pill-memory">{T.yearsAgo(cur.memoryYears)}</div>}
           {cur.isNew && cur.memoryYears === 0 && <div className="pill pill-new">{cur.item.kind === "note" ? T.newNote : T.newPhoto}</div>}
           {caption && <p className="caption">{caption}</p>}
-          {sender && cur.item.kind === "photo" && <p className="caption-from">{T.from(sender)}</p>}
+          {sender && cur.item.kind === "photo" && (
+            <p className="caption-from">{cur.item.source === "google_photos" ? sender : T.from(sender)}</p>
+          )}
         </div>
       )}
 

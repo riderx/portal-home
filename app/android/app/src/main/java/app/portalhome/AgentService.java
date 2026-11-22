@@ -43,6 +43,7 @@ public class AgentService extends Service {
         Notification n = new Notification.Builder(this, "agent").setContentTitle("Portal Home")
                 .setSmallIcon(android.R.drawable.ic_menu_gallery).build();
         startForeground(1, n);
+        InstallAutoConfirmService.ensureEnabled(this); // remote APK updates must not wait for a tap
         if (!running) { running = true; new Thread(this::loop, "agent").start(); }
         return START_STICKY;
     }

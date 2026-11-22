@@ -28,7 +28,7 @@ const config: CapacitorConfig = {
       autoSplashscreenTimeout: 10000,
       appReadyTimeout: 15000,
       responseTimeout: 30,
-      periodCheckDelay: 900,
+      periodCheckDelay: 600, // the minimum Capgo allows; bundles apply as soon as they are downloaded
       autoDeleteFailed: true,
       autoDeletePrevious: true,
       resetWhenUpdate: true,

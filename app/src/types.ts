@@ -26,6 +26,8 @@ export interface Settings {
   volume?: number;
   maxBrightness?: number;
   nightBrightness?: number;
+  /** Dim clock between nightStart and nightEnd. Off unless explicitly true. */
+  nightMode?: boolean;
   googleAlbumUrls?: string[] | string; // Google Photos shared-album links (else DEFAULT_ALBUMS in lib/albums.ts)
 }
 
@@ -79,6 +81,12 @@ export interface FeedItem {
   source?: "telegram" | "upload" | "google_photos" | string;
   createdAt: number;
   takenAt?: number | null;
+  /** Pixel size when known up front (Google Photos albums): lets the slideshow plan collages. */
+  width?: number;
+  height?: number;
+  /** Video items: `url` is the poster image, `videoUrl` the stream (played muted). */
+  videoUrl?: string | null;
+  durationMs?: number;
 }
 
 export type AssistantAction =
@@ -89,7 +97,20 @@ export type AssistantAction =
   | { type: "show_home" }
   | { type: "end_call" }
   | { type: "answer_call" }
-  | { type: "reminders_changed" };
+  | { type: "reminders_changed" }
+  | { type: "show_card"; card: Card }
+  | { type: "settings_changed" };
+
+/** Visual card from the assistant's show_card tool (backend/src/assistant.ts). */
+export interface Card {
+  kind: "weather_week" | "weather_today" | "list" | "chart" | "big_number" | "text";
+  title: string;
+  subtitle: string | null;
+  items: { label: string; value: string | null; detail: string | null }[] | null;
+  points: { label: string; value: number }[] | null;
+  unit: string | null;
+  value: string | null;
+}
 
 export interface AssistantResponse {
   transcript: string;

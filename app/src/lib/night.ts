@@ -1,4 +1,6 @@
-// Night mode: between settings.nightStart and nightEnd show only a dim clock at low brightness.
+// Night mode (OPT-IN, settings.nightMode === true): between nightStart and nightEnd show only a dim clock.
+// Off by default: the family wants the screen always on and bright, and a dim clock confused everyone
+// ("I see the time and I don't know how to bring the screen back").
 // Touch, wake word, incoming call or reminder wakes the normal UI temporarily (nightWokenUntil).
 import { PortalNative, safeNative } from "./native";
 import { getState, setState } from "./store";
@@ -8,6 +10,7 @@ let lastApplied: boolean | null = null;
 
 export function computeNight(now = Date.now()): boolean {
   const s = getState();
+  if ((s.settings as { nightMode?: boolean }).nightMode !== true) return false;
   const p = zonedParts(now, s.settings.timezone);
   const inNight = inWindow(p.hour * 60 + p.minute, s.settings.nightStart, s.settings.nightEnd);
   if (!inNight) return false;

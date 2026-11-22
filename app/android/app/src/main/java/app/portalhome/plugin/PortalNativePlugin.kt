@@ -71,6 +71,18 @@ class PortalNativePlugin : Plugin() {
             .put("versionCode", if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode))
     }
 
+    /** Wi-Fi positioning (see [WifiLocator]). Rejects with "no_key", "no_access_points" or "google_<code>: …". */
+    @PluginMethod
+    fun wifiLocate(call: PluginCall) {
+        io.execute {
+            try {
+                call.resolve(JSObject.fromJSONObject(WifiLocator.locate(context)))
+            } catch (e: Exception) {
+                call.reject(e.message ?: e.toString())
+            }
+        }
+    }
+
     @PluginMethod
     fun getProvisioning(call: PluginCall) = call.resolve(Provisioning.toJs(context))
 

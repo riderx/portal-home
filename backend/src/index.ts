@@ -1,8 +1,7 @@
 import type { Env } from "./env";
-import { settings } from "./env";
+import { patchSettings, refreshSettings, settings } from "./env";
 import { handleAssistant } from "./assistant";
 import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
-import { syncGoogleAlbums } from "./google";
 import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
@@ -64,6 +63,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const origin = url.origin;
   const path = url.pathname;
   const m = req.method;
+  await refreshSettings(env); // D1 overrides (cached 15 s per isolate)
   if (m === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   // ---- public pages ----
@@ -108,6 +108,18 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (path.startsWith("/api/admin/")) {
     requireAdmin(req, env);
     if (m === "GET" && path === "/api/admin/status") return adminStatus(env);
+    if (m === "GET" && path === "/api/admin/settings") return json({ settings: settings(env) });
+    if (m === "PATCH" && path === "/api/admin/settings") {
+      const patch = (await req.json()) as Record<string, unknown>;
+      const next = await patchSettings(env, patch);
+      return json({ settings: next });
+    }
+    if (m === "GET" && path === "/api/admin/memory")
+      return json({ memory: (await env.DB.prepare("SELECT id,text,created_at FROM memory ORDER BY created_at").all()).results });
+    if (m === "DELETE" && (p = path.match(/^\/api\/admin\/memory\/([\w-]+)$/))) {
+      await env.DB.prepare("DELETE FROM memory WHERE id=?1").bind(p[1]).run();
+      return json({ ok: true });
+    }
     if (m === "POST" && path === "/api/admin/agent") return adminQueue(req, env);
     if (m === "GET" && (p = path.match(/^\/api\/admin\/agent\/([\w-]+)$/))) return adminCommand(env, p[1]);
     if (m === "PUT" && (p = path.match(/^\/api\/admin\/files\/([\w.-]+)$/))) {
@@ -210,7 +222,8 @@ export default {
     }
   },
   async scheduled(_event, env, ctx) {
-    await syncGoogleAlbums(env, ctx);
+    // Google Photos albums are read by the Portal itself (app/src/lib/albums.ts) from settings.googleAlbumUrls;
+    // importing them here too would show every photo twice. syncGoogleAlbums stays available for a manual run.
     // housekeeping: old events + spoken replies
     await env.DB.prepare("DELETE FROM events WHERE created_at < ?1").bind(Date.now() - 86_400_000).run();
     const old = await env.PHOTOS.list({ prefix: "tts/", limit: 500 });

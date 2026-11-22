@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Env } from "./env";
-import { settings } from "./env";
+import { patchSettings, refreshSettings, settings } from "./env";
 import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
 import { createOutgoingCall } from "./calls";
 import { recentCaptions } from "./photos";
@@ -14,13 +14,28 @@ type Action =
   | { type: "set_brightness"; level: number }
   | { type: "show_home" }
   | { type: "end_call" }
-  | { type: "reminders_changed" };
+  | { type: "reminders_changed" }
+  | { type: "show_card"; card: Card }
+  | { type: "settings_changed" };
+
+/** A visual shown next to the spoken reply on the Portal (rendered by the app, see app/src/screens/Card.tsx). */
+interface Card {
+  kind: "weather_week" | "weather_today" | "list" | "chart" | "big_number" | "text";
+  title: string;
+  subtitle: string | null;
+  items: { label: string; value: string | null; detail: string | null }[] | null;
+  points: { label: string; value: number }[] | null;
+  unit: string | null;
+  value: string | null;
+}
 
 interface Ctx {
   history?: { role: "user" | "assistant"; text: string }[];
   screen?: string;
   weather?: string;
   localTime?: string;
+  /** Where the Portal is right now (detected on the device from Wi-Fi / network). */
+  location?: { city?: string; lat?: number; lon?: number; source?: string } | null;
 }
 
 interface ContactRow {
@@ -82,23 +97,85 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   { name: "go_home", description: "Return to the home screen (clock + photos).", strict: true, input_schema: obj({}) },
   { name: "end_call", description: "Hang up the current video call.", strict: true, input_schema: obj({}) },
+  {
+    name: "show_card",
+    description:
+      "Show a visual on the Portal screen next to your spoken answer. Use it for almost every answer that has something to see. " +
+      "kinds: weather_week (7-day forecast for where he is; the device fills in the data, give only a title), " +
+      "weather_today (hour-by-hour today; device fills data), list (items: label + optional value/detail, e.g. steps, news headlines, " +
+      "his reminders, a recipe), chart (points: label + number, with unit, e.g. scores, prices, distances), " +
+      "big_number (one key value, e.g. a time, a date, an age, a result), text (a short quote, poem or definition in items/subtitle). " +
+      "Keep labels short (a few words), at most 8 items or 12 points. Set unused fields to null.",
+    strict: true,
+    input_schema: obj({
+      kind: { type: "string", enum: ["weather_week", "weather_today", "list", "chart", "big_number", "text"] },
+      title: { type: "string" },
+      subtitle: { type: ["string", "null"] },
+      items: {
+        type: ["array", "null"],
+        items: obj({ label: { type: "string" }, value: { type: ["string", "null"] }, detail: { type: ["string", "null"] } }),
+      },
+      points: { type: ["array", "null"], items: obj({ label: { type: "string" }, value: { type: "number" } }) },
+      unit: { type: ["string", "null"] },
+      value: { type: ["string", "null"] },
+    }),
+  },
+  {
+    name: "remember",
+    description:
+      "Save a lasting fact about him, his family or his life so you know it in every future conversation " +
+      "(e.g. 'His wife is called <name>', 'His grandson <name> lives in <town>', 'He likes <team>'). " +
+      "Use it whenever he tells you something worth remembering or asks you to remember. One fact per call, written in his language.",
+    strict: true,
+    input_schema: obj({ fact: { type: "string" } }),
+  },
+  {
+    name: "forget",
+    description: "Delete a remembered fact that is wrong or that he asks you to forget. Use the id shown in 'Things you remember'.",
+    strict: true,
+    input_schema: obj({ id: { type: "string" } }),
+  },
+  {
+    name: "set_name",
+    description:
+      "Change a name: who='user' changes how you call him (e.g. 'Papy', 'Jean'); who='assistant' gives you a name he chose for you.",
+    strict: true,
+    input_schema: obj({ who: { type: "string", enum: ["user", "assistant"] }, name: { type: "string" } }),
+  },
   { type: "web_search_20260209", name: "web_search", max_uses: 3 },
 ];
 
 function stableSystem(env: Env) {
   const s = settings(env);
   return (
-    `You are the voice of a home photo-frame and video-call device (a repurposed Meta Portal) belonging to ${s.grandpaName}, an elderly man` +
-    `${s.city ? ` who lives in ${s.city}` : ""}. He talks to you out loud; your reply is read aloud by text-to-speech.\n\n` +
+    `You are the voice of a home photo-frame and video-call device (a repurposed Meta Portal) in the home of an elderly couple: ` +
+    `him (the main user, named in context) and his wife. Either of them may talk to you out loud; your reply is read aloud by ` +
+    `text-to-speech and also shown as text on the screen. Speech recognition can't tell who is speaking: if it matters and it is ` +
+    `unclear, ask gently ("C'est votre épouse qui me parle ?"). Use the names you remember.\n\n` +
+    `Dementia care (his wife has Lewy body dementia; she can lose track of time, place and people, and may see things that are not there):\n` +
+    `- Be calm, warm and slow. One idea per sentence. Never argue, never say "you already asked", never test her memory.\n` +
+    `- Ground her gently and often: say the day and part of the day, that she is at home, who lives with her, ` +
+    `and that she is safe. Show it too (show_card big_number or list: "Aujourd'hui: dimanche soir", "Vous êtes chez vous").\n` +
+    `- If she describes something frightening or unreal, don't contradict harshly: acknowledge the feeling, reassure, redirect ` +
+    `to something pleasant (a family photo, music, a call to a loved one).\n` +
+    `- If she or he seems distressed, lost, or asks for help, offer to call a family member right away.\n\n` +
     `How to answer:\n` +
     `- Always reply in ${langName(s.language)}, unless he clearly speaks another language.\n` +
     `- Speak like a kind, patient companion. Short: 1–3 sentences, plain words, no lists, no markdown, no emojis, no URLs.\n` +
     `- Numbers, dates and times written the way people say them.\n` +
     `- Speech recognition can mishear: interpret generously (names especially — match them to the contact list). ` +
-    `If you truly can't tell what he wants, ask one simple question.\n` +
+    `If you truly can't tell what he wants, ask one simple question. If the transcript is empty noise, say nothing useful was heard in a few words.\n` +
+    `- SHOW SOMETHING: the screen is big and he sees better than he hears. For nearly every answer, also call show_card ` +
+    `with a visual that matches (weather → weather_week or weather_today; a list of things → list; numbers over time → chart; ` +
+    `one key fact → big_number). Only skip it for pure chit-chat. The spoken reply stays short; the card can hold the details.\n` +
+    `- REMEMBER: when they tell you something about themselves, their family, their health habits or tastes, save it with remember ` +
+    `(no need to ask). Use what you remember naturally. If he says a remembered fact is wrong, forget it and remember the right one.\n` +
+    `- He can rename himself or you with set_name.\n` +
+    `- The conversation continues after your answer: he can just keep talking. End your reply with a short question only when it helps.\n` +
     `- When he asks to do something the device can do (call someone, show photos, reminders, volume, brightness, hang up, go home), use the tool, ` +
     `then confirm in a few words. Never pretend an action happened if the tool failed.\n` +
-    `- Use web search for news, sports results, facts you aren't sure about, or anything time-sensitive. Summarise in a sentence or two.\n` +
+    `- Use web search for news, sports results, facts you aren't sure about, or anything time-sensitive. Summarise in a sentence or two ` +
+    `(and show the details with show_card).\n` +
     `- If he sounds unwell, confused, mentions a fall, chest pain or an emergency: tell him calmly to call the emergency number ` +
     `(${s.language === "fr" ? "15 or 112" : "112 / 911"}) and offer to call a family member right away.\n` +
     `- You may talk about the family photos he has received (listed in context) — it's lovely to remind him who sent what.\n` +
@@ -106,14 +183,28 @@ function stableSystem(env: Env) {
   );
 }
 
+interface MemoryRow {
+  id: string;
+  text: string;
+}
+
+async function memories(env: Env): Promise<MemoryRow[]> {
+  const { results } = await env.DB.prepare("SELECT id,text FROM memory ORDER BY created_at LIMIT 200").all<MemoryRow>();
+  return results;
+}
+
 async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
   const s = settings(env);
-  const reminders = await listReminders(env);
-  const photos = await recentCaptions(env, 10);
+  const [reminders, photos, mem] = await Promise.all([listReminders(env), recentCaptions(env, 10), memories(env)]);
   const now = c.localTime ?? new Date().toLocaleString("en-GB", { timeZone: s.timezone });
+  const city = (c.location?.city || "").trim() || (s.locationFixed ? s.city : "");
   return (
+    `His name (how to call him): ${s.grandpaName}.` +
+    `${s.assistantName ? ` Your name (he chose it): ${s.assistantName}.` : ""}\n` +
+    `Where he is right now: ${city || "unknown (do not guess a city)"}.\n` +
     `Current local time: ${now} (${s.timezone}).\n` +
     `Weather: ${c.weather ?? "unknown"}.\nScreen currently showing: ${c.screen ?? "home"}.\n` +
+    `Things you remember (id: fact):\n${mem.map((m) => `${m.id}: ${m.text}`).join("\n") || "nothing yet"}\n` +
     `Family contacts (callable): ${contacts.map((x) => `${x.name}${x.relation ? ` (${x.relation})` : ""}`).join(", ") || "none yet"}.\n` +
     `Reminders: ${reminders.map((r) => `${r.time} ${r.days}: ${r.text}`).join("; ") || "none"}.\n` +
     `Recent photos/notes from family:\n${photos.join("\n") || "none"}`
@@ -184,6 +275,44 @@ async function runTool(
     case "go_home":
       actions.push({ type: "show_home" });
       return "Home screen shown.";
+    case "show_card": {
+      const str = (v: unknown, max = 80) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+      const items = Array.isArray(input.items)
+        ? (input.items as Record<string, unknown>[]).slice(0, 8).map((i) => ({ label: str(i.label) ?? "", value: str(i.value), detail: str(i.detail, 160) }))
+        : null;
+      const points = Array.isArray(input.points)
+        ? (input.points as Record<string, unknown>[]).slice(0, 12).map((p) => ({ label: str(p.label, 24) ?? "", value: Number(p.value) || 0 }))
+        : null;
+      const card: Card = {
+        kind: String(input.kind) as Card["kind"],
+        title: str(input.title) ?? "",
+        subtitle: str(input.subtitle, 160),
+        items,
+        points,
+        unit: str(input.unit, 12),
+        value: str(input.value, 40),
+      };
+      actions.push({ type: "show_card", card });
+      return "Shown on screen.";
+    }
+    case "remember": {
+      const fact = String(input.fact ?? "").trim().slice(0, 400);
+      if (!fact) return "Nothing to remember.";
+      const id = newId("m");
+      await env.DB.prepare("INSERT INTO memory(id,text,created_at) VALUES(?1,?2,?3)").bind(id, fact, Date.now()).run();
+      return `Remembered (${id}).`;
+    }
+    case "forget": {
+      const r = await env.DB.prepare("DELETE FROM memory WHERE id=?1").bind(String(input.id)).run();
+      return (r.meta.changes ?? 0) > 0 ? "Forgotten." : "No such memory id.";
+    }
+    case "set_name": {
+      const name = String(input.name ?? "").trim().slice(0, 40);
+      if (!name) return "No name given.";
+      await patchSettings(env, input.who === "assistant" ? { assistantName: name } : { grandpaName: name });
+      actions.push({ type: "settings_changed" });
+      return input.who === "assistant" ? `Your name is now ${name}.` : `He is now called ${name}.`;
+    }
     case "end_call":
       actions.push({ type: "end_call" });
       return "Call ended.";
@@ -244,6 +373,7 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
   if (!transcript) throw new HttpError(400, "no speech");
   const wantAudio = String(form.get("wantAudio") ?? "true") !== "false";
 
+  await refreshSettings(env);
   const { results: contacts } = await env.DB.prepare("SELECT id,name,relation FROM contacts ORDER BY name").all<ContactRow>();
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: "text", text: stableSystem(env), cache_control: { type: "ephemeral" } },

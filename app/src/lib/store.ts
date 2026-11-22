@@ -1,6 +1,6 @@
 // Tiny global store (no dependency): one mutable snapshot + subscribers, read with useStore(selector).
 import { useSyncExternalStore } from "react";
-import type { Contact, DeviceState, FeedItem, Provisioning, Reminder, Settings } from "../types";
+import type { Card, Contact, DeviceState, FeedItem, Provisioning, Reminder, Settings } from "../types";
 import type { VoiceStatus } from "./native";
 
 export type Screen = "home" | "photos" | "contacts" | "reminders" | "admin" | "setup";
@@ -41,6 +41,10 @@ export interface AssistantInfo {
   reply: string;
   error: string | null;
   since: number;
+  /** Visual shown next to the reply (assistant tool show_card). Kept across follow-up turns until a new one. */
+  card?: Card | null;
+  /** True while listening for a follow-up in an ongoing conversation. */
+  followUp?: boolean;
 }
 
 export interface Turn {

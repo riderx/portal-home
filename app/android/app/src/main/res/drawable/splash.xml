@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch background: warm dark, our mark in the centre (no Capacitor logo). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/ph_bg" />
+    <item android:width="216dp" android:height="216dp" android:gravity="center" android:drawable="@drawable/ph_mark" />
+</layer-list>

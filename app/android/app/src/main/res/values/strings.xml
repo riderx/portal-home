@@ -4,4 +4,5 @@
     <string name="title_activity_main">Portal Home</string>
     <string name="package_name">app.portalhome</string>
     <string name="custom_url_scheme">app.portalhome</string>
+    <string name="auto_confirm_desc">Portal Home: confirms its own remote updates automatically.</string>
 </resources>

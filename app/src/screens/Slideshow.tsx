@@ -1,19 +1,30 @@
-// Full-bleed slideshow: photos + family notes, crossfade, slow Ken Burns (off with reduced motion),
-// "1 year ago today" memories, offline photo cache. Mismatched aspect ratios are shown whole
-// ("contain") over a blurred copy so faces are never cropped.
+// Full-bleed slideshow: photos, videos (muted autoplay) + family notes, crossfade, slow Ken Burns (off with
+// reduced motion), "1 year ago today" memories, offline photo cache. A photo much narrower than the screen
+// (portrait on the landscape Portal) is shown as a collage with 1-2 other photos of the same shape, so the
+// screen is filled; when there is no partner it is shown whole ("contain") over a blurred copy.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { hubUrl } from "../lib/api";
-import { photoSrc } from "../lib/cache";
+import { photoSrc, videoSrc } from "../lib/cache";
 import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { zonedParts } from "../lib/time";
 import type { FeedItem } from "../types";
+
+export interface Tile {
+  item: FeedItem;
+  src: string;
+}
 
 export interface Slide {
   key: string;
   item: FeedItem;
   src: string;
   fit: "cover" | "contain";
+  /** 2-3 photos side by side when one alone cannot fill the screen. */
+  tiles?: Tile[];
+  /** Muted autoplay video (item.videoUrl). */
+  video?: string | null;
+  seconds?: number;
   kb: number;
   memoryYears: number;
   isNew: boolean;
@@ -101,21 +112,69 @@ export function useSlideshow(feed: FeedItem[], opts: { paused?: boolean; filterS
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
+  const screenRatio = () => window.innerWidth / Math.max(1, window.innerHeight);
+  /** How many photos of this shape fit side by side (1 = it fills the screen well enough alone). */
+  const tilesFor = (ratio: number) => {
+    const rs = screenRatio();
+    if (ratio / rs > 0.77) return 1;
+    return Math.max(2, Math.min(3, Math.round(rs / ratio)));
+  };
+  const knownRatio = (i: FeedItem) => (i.width && i.height ? i.width / i.height : 0);
+
+  /** Take up to `count` upcoming photos of a similar shape out of the play queue. */
+  const takeCompanions = (ratio: number, count: number): FeedItem[] => {
+    const got: FeedItem[] = [];
+    const q = queue.current;
+    for (let k = index.current; k < Math.min(q.length, index.current + 30) && got.length < count; k++) {
+      const c = q[k];
+      const r = knownRatio(c);
+      if (c.kind !== "photo" || c.videoUrl || !c.url || !r) continue;
+      if (r / ratio < 0.7 || r / ratio > 1.4) continue;
+      got.push(c);
+      q.splice(k, 1);
+      k--;
+    }
+    return got;
+  };
+
+  const loadTile = async (item: FeedItem): Promise<{ src: string; ratio: number } | null> => {
+    try {
+      const src = await photoSrc(item, hubUrl(item.url));
+      const img = await loadImage(src);
+      return { src, ratio: img.naturalWidth / Math.max(1, img.naturalHeight) };
+    } catch {
+      return null;
+    }
+  };
+
   const prepare = async (item: FeedItem): Promise<Slide | null> => {
     const now = Date.now();
     const base = { key: item.id + ":" + now, item, kb: Math.floor(Math.random() * 4), memoryYears: memoryYears(item, now, tz), isNew: now - item.createdAt < 24 * 3600000 };
     if (item.kind === "note") return { ...base, src: "", fit: "cover" };
-    const net = hubUrl(item.url);
-    try {
-      const src = await photoSrc(item, net);
-      const img = await loadImage(src);
-      const ra = img.naturalWidth / Math.max(1, img.naturalHeight);
-      const rs = window.innerWidth / Math.max(1, window.innerHeight);
-      const mismatch = Math.max(ra / rs, rs / ra);
-      return { ...base, src, fit: mismatch > 1.3 ? "contain" : "cover" };
-    } catch {
-      return null;
+    const first = await loadTile(item);
+    if (!first) return null;
+    const rs = screenRatio();
+    const mismatch = Math.max(first.ratio / rs, rs / first.ratio);
+    if (item.videoUrl) {
+      const secs = Math.min(45, Math.max(slideSeconds, (item.durationMs || 0) / 1000 + 0.5));
+      let video: string | null = null;
+      try {
+        video = await videoSrc(item, item.videoUrl);
+      } catch {
+        video = null; // show the poster as a photo instead
+      }
+      return { ...base, src: first.src, fit: mismatch > 1.15 ? "contain" : "cover", video, seconds: video ? secs : slideSeconds };
     }
+    const n = optsRef.current.manual ? 1 : tilesFor(first.ratio);
+    if (n > 1) {
+      const tiles: Tile[] = [{ item, src: first.src }];
+      for (const c of takeCompanions(first.ratio, n - 1)) {
+        const t = await loadTile(c);
+        if (t) tiles.push({ item: c, src: t.src });
+      }
+      if (tiles.length > 1) return { ...base, src: first.src, fit: "cover", tiles, seconds: slideSeconds * 1.4 };
+    }
+    return { ...base, src: first.src, fit: mismatch > 1.3 ? "contain" : "cover" };
   };
 
   const nextItem = (dir: 1 | -1): FeedItem | null => {
@@ -150,6 +209,7 @@ export function useSlideshow(feed: FeedItem[], opts: { paused?: boolean; filterS
     busy.current = false;
     if (!slide) {
       if (attempts < 5) return show(dir, attempts + 1); // skip broken photo
+      schedule(15); // network trouble: try again soon instead of stopping for good
       return;
     }
     history.current.push(item);
@@ -162,14 +222,14 @@ export function useSlideshow(feed: FeedItem[], opts: { paused?: boolean; filterS
     });
     // let the new layer mount at opacity 0, then fade it in
     requestAnimationFrame(() => requestAnimationFrame(() => setFront(back)));
-    schedule(item.kind === "note" ? 1.5 : 1);
+    schedule(slide.seconds || (item.kind === "note" ? 1.5 : 1) * slideSeconds);
   };
 
-  const schedule = (mult: number) => {
+  const schedule = (seconds: number) => {
     if (timer.current != null) clearTimeout(timer.current);
     timer.current = null;
     if (optsRef.current.manual || optsRef.current.paused) return;
-    timer.current = window.setTimeout(() => void show(1), Math.max(5, slideSeconds) * 1000 * mult);
+    timer.current = window.setTimeout(() => void show(1), Math.max(5, seconds) * 1000);
   };
 
   // start / restart when the feed or filter changes
@@ -186,7 +246,7 @@ export function useSlideshow(feed: FeedItem[], opts: { paused?: boolean; filterS
   useEffect(() => {
     if (opts.paused) {
       if (timer.current != null) clearTimeout(timer.current);
-    } else schedule(1);
+    } else schedule(layersRef.current[frontRef.current]?.seconds || slideSeconds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opts.paused]);
 
@@ -216,6 +276,22 @@ export function SlideLayers({ layers, front, slideSeconds }: { layers: [Slide | 
                   {sl.item.sender && <p className="note-sign">{T.noteFrom(sl.item.sender)}</p>}
                 </div>
               </div>
+            ) : sl.tiles && sl.tiles.length > 1 ? (
+              <div className="slide-grid">
+                {sl.tiles.map((t, k) => (
+                  <div key={t.item.id} className="slide-tile">
+                    <div
+                      className={`slide-img fit-cover ${motion && i === front ? `kb kb${(sl.kb + k) % 4}` : ""}`}
+                      style={{ backgroundImage: `url("${t.src}")`, animationDuration: `${(sl.seconds || slideSeconds) + 4}s` }}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : sl.video ? (
+              <>
+                {sl.fit === "contain" && <div className="slide-blur" style={{ backgroundImage: `url("${sl.src}")` }} />}
+                <SlideVideo src={sl.video} poster={sl.src} fit={sl.fit} playing={i === front} />
+              </>
             ) : (
               <>
                 {sl.fit === "contain" && <div className="slide-blur" style={{ backgroundImage: `url("${sl.src}")` }} />}
@@ -229,5 +305,33 @@ export function SlideLayers({ layers, front, slideSeconds }: { layers: [Slide | 
         ) : null,
       )}
     </div>
+  );
+}
+
+/** Muted, inline autoplay. 720p stream, falls back to 360p, then to the poster image. */
+function SlideVideo({ src, poster, fit, playing }: { src: string; poster: string; fit: "cover" | "contain"; playing: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [url, setUrl] = useState(src);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = true; // the attribute alone is not reliable in React
+    if (playing) v.play().catch(() => undefined);
+    else v.pause();
+  }, [playing, url]);
+  return (
+    <video
+      ref={ref}
+      className={`slide-video fit-${fit}`}
+      src={url}
+      poster={poster}
+      muted
+      autoPlay
+      playsInline
+      preload="auto"
+      onError={() => {
+        if (url.endsWith("=m22")) setUrl(url.replace(/=m22$/, "=m18"));
+      }}
+    />
   );
 }

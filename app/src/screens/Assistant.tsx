@@ -1,3 +1,4 @@
+import { CardView } from "./Card";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { closeAssistant, startListening } from "../lib/assistant";
@@ -38,7 +39,12 @@ export function Assistant({ a }: { a: AssistantInfo }) {
   const label = a.phase === "listening" ? T.listening : a.phase === "thinking" ? T.thinking : null;
   const heard = a.phase === "listening" ? a.partial : a.transcript;
   return (
-    <div className={`screen assistant is-${a.phase}`} role="dialog" aria-live="polite">
+    <div className={`screen assistant is-${a.phase} ${a.card ? "has-card" : ""}`} role="dialog" aria-live="polite">
+      {a.card && (
+        <div className="assistant-card">
+          <CardView card={a.card} />
+        </div>
+      )}
       <div className="assistant-top">
         <Orb phase={a.phase} />
         {label && <p className="assistant-label">{label}</p>}
@@ -49,7 +55,7 @@ export function Assistant({ a }: { a: AssistantInfo }) {
         {a.error && <p className="assistant-reply is-error">{a.error}</p>}
       </div>
       <nav className="assistant-actions">
-        {(a.phase === "error" || a.phase === "speaking") && <Button icon="mic" label={a.phase === "error" ? T.tryAgain : T.talk} onPress={() => void startListening()} />}
+        {a.phase === "error" && <Button icon="mic" label={T.tryAgain} onPress={() => void startListening()} />}
         <Button icon="close" tone="accent" label={T.close} onPress={closeAssistant} />
       </nav>
     </div>

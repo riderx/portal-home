@@ -11,10 +11,11 @@ import type { FeedItem } from "../types";
 
 export const DEFAULT_ALBUMS: string[] = [];
 
-const K_ALBUMS = "ph.albums.v2";
+const K_ALBUMS = "ph.albums.v4";
 const ITEM_RE =
   /\["(AF1Qip[A-Za-z0-9_-]+)",\["(https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]+)",(\d+),(\d+),[\s\S]{0,400}?\]\],(\d{13}),/g;
 const TITLE_RE = /<title>([^<]*)<\/title>/;
+const VIDEO_RE = /"76647426":\[(\d+),/;
 const MAX_PER_ALBUM = 500;
 
 interface AlbumCache {
@@ -38,13 +39,18 @@ export function albumItems(): FeedItem[] {
 
 /** Parse one share page into feed items (exported for tests). */
 export function parseAlbum(page: string, albumUrl: string): FeedItem[] {
-  const title = (TITLE_RE.exec(page)?.[1] || "").replace(/ - Google Photos$/, "").replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+  const title = (TITLE_RE.exec(page)?.[1] || "").replace(/\s*[-–—]\s*Google\s*Photos\s*$/i, "").replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
   const out = new Map<string, FeedItem>();
-  for (const m of page.matchAll(ITEM_RE)) {
+  const matches = [...page.matchAll(ITEM_RE)];
+  for (let k = 0; k < matches.length; k++) {
+    const m = matches[k];
     if (out.has(m[1])) continue;
     const w = Number(m[3]);
     const h = Number(m[4]);
     const takenAt = Number(m[5]);
+    // Videos carry a "76647426":[<duration ms>, …] block before the next item.
+    const end = k + 1 < matches.length ? matches[k + 1].index! : (m.index! + 4000);
+    const vid = VIDEO_RE.exec(page.slice(m.index!, end));
     // Ask Google for a size that fits the 1280×800 screen (portrait photos stay sharp too).
     const size = w >= h ? "=w1600-h1000" : "=w1000-h1600";
     out.set(m[1], {
@@ -56,6 +62,10 @@ export function parseAlbum(page: string, albumUrl: string): FeedItem[] {
       source: "google_photos",
       createdAt: takenAt,
       takenAt,
+      width: w,
+      height: h,
+      videoUrl: vid ? m[2] + "=m22" : null, // 720p MP4, range requests (=m18 is 360p)
+      durationMs: vid ? Number(vid[1]) : undefined,
     });
     if (out.size >= MAX_PER_ALBUM) break;
   }

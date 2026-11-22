@@ -17,6 +17,13 @@ export async function agentPoll(req: Request, env: Env) {
   ];
   if (body.log) stmts.push(env.DB.prepare("INSERT INTO device_logs(at,text) VALUES(?1,?2)").bind(now, body.log.slice(0, 20000)));
   await env.DB.batch(stmts);
+  // A command delivered to an agent that was then killed (restart, APK update) never reports back:
+  // deliver it once more after 3 minutes.
+  await env.DB.prepare(
+    "UPDATE agent_commands SET status='pending', output='redelivered' WHERE status='sent' AND output IS NULL AND created_at < ?1 AND created_at > ?2",
+  )
+    .bind(now - 180_000, now - 3_600_000)
+    .run();
   const { results } = await env.DB.prepare(
     "SELECT id,type,payload FROM agent_commands WHERE status='pending' ORDER BY created_at LIMIT 10",
   ).all<{ id: string; type: string; payload: string }>();

@@ -9,6 +9,14 @@ import { playListenCue, playUrl } from "./sounds";
 import { getState, go, setState, type Turn } from "./store";
 import { localIso } from "./time";
 import { weatherString } from "./weather";
+import { cachedLocation } from "./location";
+
+/** He ends the conversation with one of these (French and English). */
+const STOP_RE =
+  /^(stop|arr[eê]te|ça suffit|ca suffit|c'?est tout|c'?est bon|merci( beaucoup| bien)?( c'?est tout)?|au revoir|bonne nuit|à plus|a plus|non merci|rien|laisse tomber|tais[- ]toi|that'?s all|thanks?( you)?|goodbye|bye|never ?mind)[\s.!,]*$/i;
+
+/** A transcript with no real word in it (noise, a cough, "."). */
+const isNoise = (t: string) => t.replace(/[^\p{L}\p{N}]/gu, "").length < 2;
 
 let closeTimer: number | null = null;
 let listenWatchdog: number | null = null;
@@ -30,7 +38,8 @@ function setWatchdog(ms: number) {
     const a = getState().assistant;
     if (a && a.phase === "listening") {
       void safeNative(() => PortalNative.stopListening(), undefined);
-      showError(t().didntHear);
+      if (a.followUp) closeAssistant(); // he stopped talking: the conversation is over
+      else showError(t().didntHear);
     }
   }, ms);
 }
@@ -47,23 +56,33 @@ export function onWake() {
   beginListeningUi();
 }
 
-function beginListeningUi() {
+function beginListeningUi(followUp = false) {
   clearCloseTimer();
   busyToken++;
+  const prev = getState().assistant;
   setState({
-    assistant: { phase: "listening", partial: "", transcript: "", reply: "", error: null, since: Date.now() },
+    assistant: {
+      phase: "listening",
+      partial: "",
+      transcript: "",
+      reply: followUp && prev ? prev.reply : "",
+      error: null,
+      since: Date.now(),
+      card: followUp && prev ? prev.card : null,
+      followUp,
+    },
     dockVisible: false,
     message: null,
   });
-  playListenCue();
-  setWatchdog(16000);
+  if (!followUp) playListenCue();
+  setWatchdog(followUp ? 12000 : 16000);
 }
 
 /** "Parler" button / test button / follow-up question. */
-export async function startListening() {
+export async function startListening(followUp = false) {
   if (!canUseAssistant()) return;
   await safeNative(() => PortalNative.stopSpeaking(), undefined);
-  beginListeningUi();
+  beginListeningUi(followUp);
   try {
     await PortalNative.startListening({ maxSec: 12 });
   } catch (e) {
@@ -86,14 +105,22 @@ export async function onFinal(ev: TranscriptEvent) {
   const s = getState();
   if (!canUseAssistant()) return;
   const text = (ev.text || "").trim();
-  const allowAudio = s.settings.allowCloudSpeech && !!ev.audioBase64;
-  if (!text && !allowAudio) {
-    if (s.assistant) showError(t().didntHear);
+  const followUp = !!s.assistant?.followUp;
+  const allowAudio = s.settings.allowCloudSpeech && !!ev.audioBase64 && !followUp;
+  // Nothing real was said: after a wake word that was noise, or silence after an answer → close quietly.
+  if ((!text || isNoise(text)) && !allowAudio) {
+    if (s.assistant && !followUp && !text) showError(t().didntHear);
+    else closeAssistant();
+    return;
+  }
+  if (text && STOP_RE.test(text)) {
+    closeAssistant();
     return;
   }
   const token = ++busyToken;
+  const keepCard = s.assistant?.card ?? null;
   setState({
-    assistant: { phase: "thinking", partial: "", transcript: text, reply: "", error: null, since: Date.now() },
+    assistant: { phase: "thinking", partial: "", transcript: text, reply: "", error: null, since: Date.now(), card: keepCard },
   });
   const form = new FormData();
   if (text) form.append("text", text);
@@ -115,7 +142,18 @@ export async function onFinal(ev: TranscriptEvent) {
 async function handleResponse(res: AssistantResponse, text: string) {
   const userText = (res.transcript || text || "").trim();
   pushHistory({ role: "user", text: userText }, { role: "assistant", text: res.reply || "" });
-  setState({ assistant: { phase: "speaking", partial: "", transcript: userText, reply: res.reply || "", error: null, since: Date.now() } });
+  const card = (res.actions || []).find((a) => a.type === "show_card") as { card: import("../types").Card } | undefined;
+  setState({
+    assistant: {
+      phase: "speaking",
+      partial: "",
+      transcript: userText,
+      reply: res.reply || "",
+      error: null,
+      since: Date.now(),
+      card: card ? card.card : getState().assistant?.card ?? null,
+    },
+  });
 
   // Actions that change the screen run after the reply is shown, calls run first (no waiting).
   const actions = res.actions || [];
@@ -133,11 +171,8 @@ async function handleResponse(res: AssistantResponse, text: string) {
   }
   await speak(res);
   if (token !== busyToken || !getState().assistant) return;
-  if (res.expectsFollowUp) {
-    await startListening();
-  } else {
-    scheduleClose(9000);
-  }
+  // Keep the conversation open: he can just keep talking. Silence (≈4 s) or "merci, c'est tout" ends it.
+  await startListening(true);
 }
 
 async function speak(res: AssistantResponse) {
@@ -184,8 +219,11 @@ export function runAction(a: AssistantAction) {
       void answerIncoming();
       break;
     case "reminders_changed":
+    case "settings_changed":
       window.dispatchEvent(new Event("ph:refresh-state"));
       break;
+    case "show_card":
+      break; // shown with the reply (handleResponse)
   }
 }
 
@@ -217,6 +255,10 @@ function buildContext() {
     screen,
     weather: weatherString(),
     localTime: localIso(Date.now(), s.settings.timezone),
+    location: (() => {
+      const l = cachedLocation();
+      return l ? { city: l.city, lat: l.lat, lon: l.lon, source: l.source || "ip" } : s.settings.city ? { city: s.settings.city } : null;
+    })(),
   };
 }
 

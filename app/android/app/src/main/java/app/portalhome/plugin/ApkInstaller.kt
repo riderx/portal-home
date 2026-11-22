@@ -25,6 +25,7 @@ object ApkInstaller {
         emit("downloading", 0.0)
         download(url, file)
         emit("installing", 1.0)
+        app.portalhome.InstallAutoConfirmService.arm(ctx)
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName)

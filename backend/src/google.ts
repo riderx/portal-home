@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { settings } from "./env";
 import { captionPhoto } from "./photos";
 import { bumpFeedVersion, newId } from "./util";
 
@@ -7,16 +8,14 @@ import { bumpFeedVersion, newId } from "./util";
  * The Library API no longer exposes shared albums to third-party apps (2025), so we read the
  * public share page, which embeds `https://lh3.googleusercontent.com/pw/<id>` image bases.
  */
-const IMAGE_RE = /\["(https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,})",(\d+),(\d+),null,null,null,null,null,null,\[(\d{13})/g;
+// Current share-page format (2026-11): ["AF1Qip<id>",["https://lh3.googleusercontent.com/pw/<base>",<w>,<h>, …]], <takenAt>, …
+const IMAGE_RE = /\["AF1Qip[A-Za-z0-9_-]+",\["(https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]+)",(\d+),(\d+),[\s\S]{0,400}?\]\],(\d{13}),/g;
 const FALLBACK_RE = /"(https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,})"/g;
 const TITLE_RE = /<title>([^<]*)<\/title>/;
 const MAX_NEW_PER_SYNC = 40;
 
 export async function syncGoogleAlbums(env: Env, ctx: ExecutionContext) {
-  const urls = (env.GOOGLE_ALBUM_URLS || "")
-    .split(/[\s,]+/)
-    .map((u) => u.trim())
-    .filter(Boolean);
+  const urls = settings(env).googleAlbumUrls.map((u) => u.trim()).filter(Boolean);
   let added = 0;
   for (const url of urls) {
     try {

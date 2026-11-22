@@ -15,9 +15,9 @@
   "vars": {
     "GRANDPA_NAME": "Papy",
     "LANGUAGE": "fr",
-    "CITY": "Paris",
-    "LAT": "48.8566",
-    "LON": "2.3522",
+    "CITY": "",
+    "LAT": "0",
+    "LON": "0",
     "TIMEZONE": "Europe/Paris",
     "WAKE_WORD": "",
     "GOOGLE_ALBUM_URLS": ""
