@@ -156,8 +156,9 @@ export function Home() {
   const canWake = voiceWake === "ready" || !isNativeVoice;
   const contacts = useStore((s) => s.contacts);
   const senderContact = sender ? contacts.find((c) => c.name.toLowerCase() === sender.toLowerCase()) || null : null;
-  // Family messages/photos (Telegram or family page) from a known contact can be answered by voice.
-  const canReply = !!(cur && senderContact && (cur.item.source === "telegram" || cur.item.source === "upload"));
+  // Family messages/photos (Telegram or family page) from a known contact can be answered by voice — until read or
+  // answered: afterwards the photo stays in the frame, without the "Répondre" button.
+  const canReply = !!(cur && senderContact && !cur.item.read && (cur.item.source === "telegram" || cur.item.source === "upload"));
 
   return (
     <div className="screen home" onClick={onSurface}>
