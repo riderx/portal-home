@@ -68,7 +68,7 @@ function botTexts(lang: string, name: string) {
 /** The menu of one chat follows the language chosen with /langue (otherwise the app's language). */
 async function setChatMenu(env: Env, chatId: string, lang: string | null) {
   const scope = { type: "chat", chat_id: Number(chatId) };
-  if (!lang) await api(env, "deleteMyCommands", { scope });
+  if (!lang || lang === "fr") await api(env, "deleteMyCommands", { scope });
   else await api(env, "setMyCommands", { scope, commands: botTexts(lang, settings(env).grandpaName).commands });
 }
 
@@ -95,6 +95,9 @@ export async function setupBot(env: Env) {
       }),
     );
   const out = await Promise.all(calls);
+  // Menus saved for one chat (/langue) hide the general one: rebuild them with the current commands.
+  const { results: chats } = await env.DB.prepare("SELECT telegram_chat_id AS c FROM contacts WHERE telegram_chat_id IS NOT NULL").all<{ c: string }>();
+  for (const { c } of chats) await setChatMenu(env, c, await chatLang(env, c)).catch(() => undefined);
   return out.map((r) => r.status);
 }
 
