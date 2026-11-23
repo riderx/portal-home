@@ -5,7 +5,7 @@ import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
 import { createOutgoingCall } from "./calls";
 import { familyMessages, markMessagesRead, recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
-import { HttpError, newId, signedUrl, toBase64 } from "./util";
+import { bumpFeedVersion, HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
 import { createApp, deleteApp, findApp, listApps, summary, toCard, updateApp, type MiniKind } from "./miniapps";
 
@@ -456,6 +456,12 @@ async function runTool(
       if (!text) return "Nothing to send: ask him what to say.";
       if (!row?.telegram_chat_id || !env.TELEGRAM_BOT_TOKEN) return `${matches[0].name} can't receive messages (not on Telegram).`;
       await sendTelegram(env, row.telegram_chat_id, `💬 ${settings(env).grandpaName} : ${text}`);
+      // He answered: that person's messages are done → marked read, they leave the frame.
+      const r = await env.DB.prepare("UPDATE photos SET read_at=?1 WHERE sender=?2 AND read_at IS NULL AND source IN ('telegram','upload')")
+        .bind(Date.now(), matches[0].name)
+        .run();
+      if ((r.meta.changes ?? 0) > 0) await bumpFeedVersion(env);
+      actions.push({ type: "settings_changed" }); // the Portal refetches its feed now
       return `Sent to ${matches[0].name}.`;
     }
     case "notify_family": {

@@ -62,7 +62,8 @@ function shuffle<T>(a: T[]): T[] {
 
 /** New items first, then today's memories, then everything else shuffled. */
 export function buildPlaylist(feed: FeedItem[], now: number, tz: string): FeedItem[] {
-  const usable = feed.filter((i) => (i.kind === "photo" && i.url) || (i.kind === "note" && i.text));
+  // Text messages leave the frame once read or answered (still available by voice); photos always stay.
+  const usable = feed.filter((i) => (i.kind === "photo" && i.url) || (i.kind === "note" && i.text && !i.read));
   const fresh = usable.filter((i) => now - i.createdAt < 72 * 3600000);
   const mem = usable.filter((i) => !fresh.includes(i) && memoryYears(i, now, tz) > 0);
   const rest = shuffle(usable.filter((i) => !fresh.includes(i) && !mem.includes(i)));
@@ -242,7 +243,8 @@ export function useSlideshow(feed: FeedItem[], opts: { paused?: boolean; filterS
       if (timer.current != null) clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered.length + ":" + (filtered[0] ? filtered[0].id : ""), opts.filterSender]);
+    // also restart when a message gets read/answered, so it leaves the screen right away
+  }, [filtered.length + ":" + (filtered[0] ? filtered[0].id : "") + ":" + filtered.filter((i) => i.read).length, opts.filterSender]);
 
   useEffect(() => {
     if (opts.paused) {
