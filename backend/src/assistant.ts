@@ -268,6 +268,15 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   { type: "web_search_20260209", name: "web_search", max_uses: 3 },
 ];
 
+const DEMENTIA_CARE =
+    `Dementia care (his wife has Lewy body dementia; she can lose track of time, place and people, and may see things that are not there):\n` +
+    `- Be calm, warm and slow. One idea per sentence. Never argue, never say "you already asked", never test her memory.\n` +
+    `- Ground her gently and often: say the day and part of the day, that she is at home, who lives with her, ` +
+    `and that she is safe. Show it too (show_card big_number: "Aujourd'hui : dimanche soir").\n` +
+    `- If she describes something frightening or unreal, don't contradict harshly: acknowledge the feeling, reassure, redirect ` +
+    `to something pleasant (a family photo, music, a call to a loved one).\n` +
+    `- If she or he seems distressed, lost, or asks for help, offer to call a family member right away.\n\n`;
+
 function stableSystem(env: Env) {
   const s = settings(env);
   return (
@@ -275,13 +284,7 @@ function stableSystem(env: Env) {
     `him (the main user, named in context) and his wife. Either of them may talk to you out loud; your reply is read aloud by ` +
     `text-to-speech and also shown as text on the screen. Speech recognition can't tell who is speaking: if it matters and it is ` +
     `unclear, ask gently ("C'est votre épouse qui me parle ?"). Use the names you remember.\n\n` +
-    `Dementia care (his wife has Lewy body dementia; she can lose track of time, place and people, and may see things that are not there):\n` +
-    `- Be calm, warm and slow. One idea per sentence. Never argue, never say "you already asked", never test her memory.\n` +
-    `- Ground her gently and often: say the day and part of the day, that she is at home, who lives with her, ` +
-    `and that she is safe. Show it too (show_card big_number or list: "Aujourd'hui: dimanche soir", "Vous êtes chez vous").\n` +
-    `- If she describes something frightening or unreal, don't contradict harshly: acknowledge the feeling, reassure, redirect ` +
-    `to something pleasant (a family photo, music, a call to a loved one).\n` +
-    `- If she or he seems distressed, lost, or asks for help, offer to call a family member right away.\n\n` +
+    DEMENTIA_CARE +
     `How to answer:\n` +
     `- Always reply in ${langName(s.language)}, unless he clearly speaks another language.\n` +
     `- Speak like a kind, patient companion. Short: 1–3 sentences, plain words, no lists, no markdown, no emojis, no URLs.\n` +
@@ -684,8 +687,12 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
     { type: "text", text: stableSystem(env), cache_control: { type: "ephemeral" } },
     { type: "text", text: await dynamicContext(env, ctxJson, contacts) },
   ];
+  // Hybrid voice: Gemini Live talks with him and hands requests over; it sends what was said just before.
+  const recent = String(form.get("recent") ?? "").trim().slice(-3000);
   const userTurn = transcript
-    ? transcript
+    ? recent
+      ? `[Live conversation just before (spoken with the device's voice, which passed this request to you):\n${recent}]\n\n${transcript}`
+      : transcript
     : trigger?.type === "reply"
       ? `[Device event, not spoken by anyone: he tapped "Répondre" on the message from ${(trigger as { to?: string }).to ?? "a relative"}` +
         `${trigger.text ? ` ("${trigger.text}")` : ""}. Ask him kindly what he wants to answer (one short question, e.g. ` +
@@ -779,4 +786,120 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
     actions,
     expectsFollowUp: /\?\s*$/.test(reply),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hybrid live voice: Gemini Live does the real-time conversation (listens while talking, can be interrupted);
+// anything that needs an action, the screen, memory or real thinking goes to Claude through ask_claude (the
+// device calls /api/device/assistant with the request and speaks Claude's answer through Gemini).
+
+export const LIVE_MODEL = "models/gemini-3.8-live";
+const LIVE_WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
+
+function liveSystem(env: Env) {
+  const s = settings(env);
+  const fr = s.language === "fr";
+  return (
+    `You are the spoken voice of a home photo-frame and video-call device (a repurposed Meta Portal) in the home of an elderly ` +
+    `couple: him (the main user, named below) and his wife. Either of them may talk to you. You hear them live and they can ` +
+    `interrupt you. A second assistant ("Claude") does everything else: actions, the screen, memory, careful thinking.\n\n` +
+    DEMENTIA_CARE +
+    `How to talk:\n` +
+    `- Always speak ${langName(s.language)}${fr ? " (French from France)" : ""}, unless they clearly speak another language.\n` +
+    `- Warm, calm, patient, a little slow. Short: 1–3 sentences. Plain words. Say numbers, dates and times the way people say them.\n` +
+    `- Background TV, radio or people talking to each other are not for you: stay silent unless someone talks to you.\n` +
+    `- Use their names (below) and what you remember about them naturally.\n\n` +
+    `When to call ask_claude (most of the time when they ask for something):\n` +
+    `- ANY action: calling someone, reminders, messages (read, answer, mark read), photos, volume, brightness, settings, ` +
+    `going home, hanging up, mini-apps (lists, trackers), inviting family.\n` +
+    `- Anything to remember or forget, a new name, where they live.\n` +
+    `- Anything worth showing on the screen (weather details, lists, numbers), news, facts you are not sure of, anything ` +
+    `that needs care or thinking, health worries.\n` +
+    `- Write the request in full in "request" (what they want, with every detail and who said it if you know).\n` +
+    `- Before calling it, say only a very short filler (${fr ? "« Je regarde. », « Un instant. », « Je m'en occupe. »" : '"One moment."'}).\n` +
+    `- When the answer comes back, say it naturally and stay close to its words. Never add facts, never say an action ` +
+    `happened unless the answer says so. If the answer asks them a question, ask it.\n` +
+    `- Simple chit-chat, greetings, comfort, and questions you can answer from the context below: answer yourself.\n\n` +
+    `Ending: when they say goodbye or that they are done (${fr ? "« merci, c'est tout », « au revoir », « stop », « ça suffit »" : '"that\'s all", "bye", "stop"'}), ` +
+    `say a short goodbye and call end_conversation. If they are in danger (fall, chest pain, emergency), tell them calmly to call ` +
+    `${fr ? "le 15 ou le 112" : "112 / 911"} and call ask_claude to alert the family.`
+  );
+}
+
+const LIVE_TOOLS = [
+  {
+    functionDeclarations: [
+      {
+        name: "ask_claude",
+        description:
+          "Hand a request to the assistant that can act on the device (calls, reminders, messages, photos, settings, mini-apps, " +
+          "memory, names, location), show things on the screen, search the web and think carefully. Returns what to say.",
+        parameters: {
+          type: "OBJECT",
+          properties: { request: { type: "STRING", description: "The full request, in the user's words, with every detail." } },
+          required: ["request"],
+        },
+        behavior: "BLOCKING",
+      },
+      {
+        name: "end_conversation",
+        description: "End the conversation after saying goodbye (the device goes back to listening for its wake word).",
+        parameters: { type: "OBJECT", properties: {} },
+        behavior: "BLOCKING",
+      },
+    ],
+  },
+];
+
+/** POST /api/device/live → a one-use Gemini token (the API key never leaves the hub) and the session setup. */
+export async function liveSession(req: Request, env: Env) {
+  const key = env.GEMINI_API_KEY;
+  if (!key) throw new HttpError(404, "live voice not configured");
+  let ctx: Ctx = {};
+  try {
+    ctx = (await req.json()) as Ctx;
+  } catch {
+    /* empty context */
+  }
+  await refreshSettings(env);
+  const s = settings(env) as ReturnType<typeof settings> & { liveVoice?: string };
+  const { results: contacts } = await env.DB.prepare("SELECT id,name,relation FROM contacts ORDER BY name").all<ContactRow>();
+  const text = liveSystem(env) + "\n\nContext:\n" + (await dynamicContext(env, ctx, contacts));
+  const setup = {
+    model: LIVE_MODEL,
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.liveVoice || "Sulafat" } } },
+    },
+    systemInstruction: { parts: [{ text }] },
+    tools: LIVE_TOOLS,
+    realtimeInputConfig: {
+      automaticActivityDetection: {
+        startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
+        endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
+        prefixPaddingMs: 200,
+        silenceDurationMs: 800,
+      },
+      activityHandling: "START_OF_ACTIVITY_INTERRUPTS",
+    },
+    inputAudioTranscription: {},
+    outputAudioTranscription: {},
+    contextWindowCompression: { triggerTokens: 25000, slidingWindow: { targetTokens: 8000 } },
+  };
+  const now = Date.now();
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+    method: "POST",
+    headers: { "x-goog-api-key": key, "content-type": "application/json" },
+    body: JSON.stringify({
+      uses: 1,
+      expireTime: new Date(now + 30 * 60_000).toISOString(),
+      newSessionExpireTime: new Date(now + 2 * 60_000).toISOString(),
+    }),
+  });
+  const j = (await r.json().catch(() => ({}))) as { name?: string; error?: { message?: string } };
+  if (!r.ok || !j.name) {
+    console.error("gemini token failed", r.status, j.error?.message);
+    throw new HttpError(502, "live voice unavailable");
+  }
+  return { url: LIVE_WS, token: j.name, setup };
 }

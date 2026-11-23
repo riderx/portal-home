@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
-import { handleAssistant } from "./assistant";
+import { handleAssistant, liveSession } from "./assistant";
 import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
 import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
@@ -208,6 +208,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     if (m === "GET" && path === "/api/device/feed")
       return json({ items: await feedItems(env, origin, Number(url.searchParams.get("limit") ?? 500)) });
     if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, origin));
+    if (m === "POST" && path === "/api/device/live") return json(await liveSession(req, env));
     if (m === "POST" && path === "/api/device/call") {
       const { contactId } = (await req.json()) as { contactId?: string };
       if (!contactId) throw new HttpError(400, "contactId required");

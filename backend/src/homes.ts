@@ -175,6 +175,7 @@ async function envForHome(env: Env, home: HomeRow, presented: Partial<Record<"de
     BRIDGE_TOKEN: presented.bridge ?? nope(),
     FAMILY_PASSCODE: home.join_code,
     ANTHROPIC_API_KEY: await decryptSecret(env, home.anthropic_key_enc),
+    GEMINI_API_KEY: "", // grandpa's key is not shared with other families (live voice → classic voice)
     GRANDPA_NAME: home.name,
     LANGUAGE: home.language,
     CITY: "",

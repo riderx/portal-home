@@ -122,6 +122,9 @@ const mockHub: HubApi = {
   async getFeed() {
     return { items: feed };
   },
+  async live() {
+    throw new Error("404 live voice not in mock");
+  },
   async assistant(form) {
     await new Promise((r) => setTimeout(r, 1200));
     return reply(String(form.get("text") || ""));

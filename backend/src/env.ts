@@ -21,6 +21,8 @@ export interface Env {
 
   // secrets
   ANTHROPIC_API_KEY: string;
+  /** Gemini Live (hybrid voice). Only the default home for now. */
+  GEMINI_API_KEY?: string;
   DEVICE_TOKEN: string;
   FAMILY_PASSCODE: string;
   SIGNING_KEY: string;

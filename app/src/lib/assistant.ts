@@ -10,6 +10,7 @@ import { getState, go, setState, type Turn } from "./store";
 import { localIso } from "./time";
 import { weatherString } from "./weather";
 import { cachedLocation } from "./location";
+import { liveActive, liveEnabled, startLive, stopLive } from "./live";
 
 /** He ends the conversation with one of these (French and English). */
 const STOP_RE =
@@ -60,7 +61,29 @@ function canUseAssistant() {
 export function onWake() {
   if (!canUseAssistant()) return;
   setState({ nightWokenUntil: Date.now() + 60000 });
+  if (liveEnabled()) {
+    void beginLive();
+    return;
+  }
   beginListeningUi();
+}
+
+/** Hybrid live voice (Gemini Live talks, Claude acts). Falls back to the classic turn-by-turn voice. */
+async function beginLive() {
+  if (liveActive()) return;
+  clearCloseTimer();
+  if (listenWatchdog != null) clearTimeout(listenWatchdog);
+  busyToken++;
+  setState({
+    assistant: { phase: "listening", partial: "", transcript: "", reply: "", error: null, since: Date.now(), card: null, followUp: false },
+    dockVisible: false,
+    message: null,
+  });
+  const ok = await startLive({ buildContext, runAction, pushHistory, closeAssistant });
+  if (ok || !getState().assistant) return;
+  // Live voice unavailable: the classic flow takes over (wake engine back on, then listen).
+  await safeNative(() => PortalNative.resumeVoice(), undefined);
+  await startListening();
 }
 
 function beginListeningUi(followUp = false) {
@@ -88,6 +111,7 @@ function beginListeningUi(followUp = false) {
 /** "Parler" button / test button / follow-up question. */
 export async function startListening(followUp = false) {
   if (!canUseAssistant()) return;
+  if (!followUp && !liveActive() && liveEnabled() && !conversation.onClose) return beginLive();
   await safeNative(() => PortalNative.stopSpeaking(), undefined);
   beginListeningUi(followUp);
   try {
@@ -99,6 +123,7 @@ export async function startListening(followUp = false) {
 }
 
 export function onPartial(ev: TranscriptEvent) {
+  if (liveActive()) return;
   const a = getState().assistant;
   if (!a || a.phase !== "listening") {
     if (!a && ev.text && canUseAssistant()) beginListeningUi(); // native started on its own
@@ -108,6 +133,7 @@ export function onPartial(ev: TranscriptEvent) {
 }
 
 export async function onFinal(ev: TranscriptEvent) {
+  if (liveActive()) return;
   if (listenWatchdog != null) clearTimeout(listenWatchdog);
   const s = getState();
   if (!canUseAssistant()) return;
@@ -249,6 +275,7 @@ function showError(msg: string, retry = false) {
 }
 
 export function closeAssistant() {
+  stopLive();
   clearCloseTimer();
   if (listenWatchdog != null) clearTimeout(listenWatchdog);
   busyToken++;

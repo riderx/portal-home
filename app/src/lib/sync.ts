@@ -194,6 +194,18 @@ async function runEvent(ev: HubEvent) {
         setTimeout(() => setState((s) => (s.subtitle === ev.text ? { subtitle: null } : {})), 4000);
       }
       break;
+    case "assistant_test": {
+      // Remote check of the voice: open a conversation like the wake word does, optionally "say" a sentence.
+      const { onWake } = await import("./assistant");
+      const { liveActive, liveSay } = await import("./live");
+      onWake();
+      if (ev.text) {
+        for (let i = 0; i < 40 && !liveActive(); i++) await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 1500));
+        liveSay(ev.text);
+      }
+      break;
+    }
     case "set_volume":
       if (typeof ev.level === "number") await safeNative(() => PortalNative.setVolume({ level: Math.max(0, Math.min(100, ev.level!)) }), { level: 0 });
       break;

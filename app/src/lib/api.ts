@@ -1,11 +1,14 @@
 // Hub client (docs/CONTRACT.md §1 "Device"). Mock mode replaces `hub` with an in-memory fake.
 import type { AssistantResponse, DeviceState, FeedItem } from "../types";
+import type { LiveSession } from "./live";
 import { getState } from "./store";
 
 export interface HubApi {
   getState(): Promise<DeviceState>;
   getFeed(limit?: number): Promise<{ items: FeedItem[] }>;
   assistant(form: FormData): Promise<AssistantResponse>;
+  /** Hybrid live voice: one-use Gemini token + session setup (404 when the home has no Gemini key). */
+  live(context: unknown): Promise<LiveSession>;
   heartbeat(body: unknown): Promise<void>;
   uploadScreenshot(jpegBase64: string): Promise<void>;
   log(entries: unknown[]): Promise<void>;
@@ -49,6 +52,7 @@ export const httpHub: HubApi = {
   getState: () => request<DeviceState>("/api/device/state"),
   getFeed: (limit = 500) => request<{ items: FeedItem[] }>(`/api/device/feed?limit=${limit}`, {}, 30000),
   assistant: (form) => request<AssistantResponse>("/api/device/assistant", { method: "POST", body: form }, 45000),
+  live: (context) => request<LiveSession>("/api/device/live", { method: "POST", body: JSON.stringify(context ?? {}) }, 10000),
   heartbeat: (body) => request<void>("/api/device/heartbeat", { method: "POST", body: JSON.stringify(body) }),
   uploadScreenshot: (jpeg) => request<void>("/api/device/screenshot", { method: "POST", body: JSON.stringify({ jpeg }) }),
   log: (entries) => request<void>("/api/device/log", { method: "POST", body: JSON.stringify(entries) }),
