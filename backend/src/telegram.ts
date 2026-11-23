@@ -6,6 +6,7 @@ import { storeNote, storePhoto } from "./photos";
 import { createReport, toggleSupportChat } from "./support";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, safeEqual } from "./util";
+import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
 
 const api = (env: Env, method: string, body: unknown) =>
   fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
@@ -42,6 +43,7 @@ export async function setupBot(env: Env) {
         { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
         { command: "bug", description: "Signaler un problème : /bug texte" },
         { command: "support", description: "Recevoir les signalements techniques" },
+        { command: "langue", description: "Choisir la langue du bot pour vous" },
       ],
       language_code: "fr",
     }),
@@ -53,6 +55,7 @@ export async function setupBot(env: Env) {
         { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
         { command: "bug", description: "Signaler un problème : /bug texte" },
         { command: "support", description: "Recevoir les signalements techniques" },
+        { command: "langue", description: "Choisir la langue du bot pour vous" },
       ],
     }),
     api(env, "setMyDescription", {
@@ -72,8 +75,49 @@ export async function setupBot(env: Env) {
   return out.map((r) => r.status);
 }
 
+// ---- per-person language: every bot text is written in French; a member who chose another language
+// (/langue) gets each message translated for them (links, emojis, names and numbers kept). ----
+
+const LANG_CHOICES: Record<string, string> = { fr: "Français", en: "English", es: "Español", de: "Deutsch", it: "Italiano", pt: "Português", nl: "Nederlands", ar: "العربية" };
+
+export async function chatLang(env: Env, chatId: string): Promise<string | null> {
+  const r = await env.DB.prepare("SELECT value FROM kv WHERE key=?1").bind(`tgLang:${chatId}`).first<{ value: string }>();
+  return r ? (JSON.parse(r.value) as string) : null;
+}
+async function setChatLang(env: Env, chatId: string, lang: string | null) {
+  if (lang) await env.DB.prepare("INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2").bind(`tgLang:${chatId}`, JSON.stringify(lang)).run();
+  else await env.DB.prepare("DELETE FROM kv WHERE key=?1").bind(`tgLang:${chatId}`).run();
+}
+
+/** Translates a short text with Claude. Returns the original text if anything fails. */
+export async function translate(env: Env, text: string, to: string): Promise<string> {
+  if (!text.trim() || !env.ANTHROPIC_API_KEY) return text;
+  try {
+    const r = await claude(env).beta.messages.create({
+      model: MODEL,
+      max_tokens: 2000,
+      betas: [FALLBACK_BETA],
+      fallbacks: "default",
+      output_config: { effort: "low" },
+      system:
+        `Translate the user's message into ${langName(to)}. It is a message from a family Telegram bot (or from a family member) ` +
+        `about an elderly man's photo-frame device. Keep emojis, URLs, commands like /call, names, numbers and line breaks exactly. ` +
+        `If it is already in ${langName(to)}, return it unchanged. Reply with the translation only.`,
+      messages: [{ role: "user", content: text }],
+    });
+    if (r.stop_reason === "refusal") return text;
+    const out = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+    return out || text;
+  } catch (e) {
+    console.error("translate", e);
+    return text;
+  }
+}
+
 export async function sendTelegram(env: Env, chatId: string, text: string) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
+  const lang = await chatLang(env, chatId).catch(() => null);
+  if (lang && lang !== "fr") text = await translate(env, text, lang);
   const res = await api(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
   if (!res.ok) console.error("telegram sendMessage failed", res.status, await res.text());
 }
@@ -88,7 +132,7 @@ async function downloadFile(env: Env, fileId: string): Promise<ArrayBuffer | nul
 
 interface TgMessage {
   chat: { id: number };
-  from?: { first_name?: string };
+  from?: { first_name?: string; language_code?: string };
   text?: string;
   caption?: string;
   photo?: { file_id: string; width: number; height: number }[];
@@ -157,12 +201,15 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
       await env.DB.prepare("INSERT INTO contacts(id,name,relation,telegram_chat_id,created_at) VALUES(?1,?2,NULL,?3,?4)")
         .bind(newId("c"), name, chatId, Date.now())
         .run();
+      // Their Telegram is in another language we support: use it for them from the start.
+      const tl = (msg.from?.language_code ?? "").slice(0, 2).toLowerCase();
+      if (tl && tl !== "fr" && LANG_CHOICES[tl] && !(await chatLang(env, chatId))) await setChatLang(env, chatId, tl);
     }
     return reply(
       `Bienvenue ${contact?.name ?? name} ! Vous faites partie de la famille de ${s.grandpaName}.\n` +
         `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n` +
         `• Vous recevrez ici les alertes (médicament oublié, s'il ne se sent pas bien…)\n` +
-        `• /call pour l'appeler · /remind 08:00 texte · /reminders`,
+        `• /call pour l'appeler · /remind 08:00 texte · /reminders\n• /langue pour choisir votre langue`,
     );
   }
   if (text === "/start") return reply(contact ? `Bonjour ${contact.name} !` : "Bonjour ! Scannez le QR code affiché sur le Portal pour rejoindre la famille.");
@@ -229,6 +276,18 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
     const id = text.split(/\s+/)[1];
     return reply((await deleteReminder(env, id)) ? "Supprimé." : "Aucun rappel avec ce numéro.");
   }
+  if (/^\/(langue|language|lang)\b/.test(text)) {
+    const arg = text.split(/\s+/)[1]?.toLowerCase();
+    if (!arg || !LANG_CHOICES[arg]) {
+      const cur = (await chatLang(env, chatId)) ?? "fr";
+      return reply(
+        `🌍 Langue des messages du bot pour vous : ${LANG_CHOICES[cur] ?? cur}.\nPour changer : ` +
+          Object.entries(LANG_CHOICES).map(([k, v]) => `/langue ${k} (${v})`).join(" · "),
+      );
+    }
+    await setChatLang(env, chatId, arg === "fr" ? null : arg);
+    return reply(`✅ Les messages du bot vous arriveront en ${LANG_CHOICES[arg]}. Vos messages au Portal sont traduits en français pour ${s.grandpaName}.`);
+  }
   if (text.startsWith("/bug")) {
     const what = text.replace(/^\/bug(@\w+)?\s*/, "").trim();
     if (!what) return reply("Décrivez le problème après /bug, par exemple : /bug la météo ne s'affiche plus");
@@ -245,7 +304,9 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   }
   if (text.startsWith("/")) return reply("Commandes : /call (appeler), /bug texte (signaler un problème), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
   if (text) {
-    await storeNote(env, contact.name, text, "telegram");
+    const lang = await chatLang(env, chatId);
+    const shown = lang && lang !== s.language ? await translate(env, text, s.language) : text;
+    await storeNote(env, contact.name, shown, "telegram");
     return reply(`💬 Votre message s'affiche sur le Portal de ${s.grandpaName}.`);
   }
 }

@@ -8,7 +8,7 @@ import { bridge, type SocketLike } from "../lib/bridge";
 import { __setMockStreams, media, ringIncoming } from "../lib/calls";
 import { setNativeImpl, type PortalNativePlugin, type VoiceStatus } from "../lib/native";
 import { showReminder } from "../lib/reminders";
-import { getState, setState, type CallInfo } from "../lib/store";
+import { getState, go, setState, type CallInfo } from "../lib/store";
 import { MODELS } from "../lib/voice";
 import type { AssistantResponse, BridgeOut, Contact, DeviceState, FeedItem } from "../types";
 import { autumnForest, gardenPortrait, lavender, mountainsLake, portrait, sunsetSea, villageHills } from "./art";
@@ -397,6 +397,9 @@ function applyScene() {
       break;
     case "privacy":
       setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: true, camOff: true, hint: { what: "both", reason: "call", at: now() } } }));
+      break;
+    case "system":
+      go("system");
       break;
     case "privacy-badge":
       setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: true, camOff: true, hint: null } }));

@@ -1947,7 +1947,11 @@ img {
 }
 .system-grid .btn {
   min-height: calc(var(--tap) * 1.3);
+  min-width: 0;
 }
+/* Long single words ("Administration") must stay inside their tile. */
+.system-grid .btn-text { min-width: 0; max-width: 100%; }
+.system-grid .btn-label { font-size: clamp(20px, 2.3vw, var(--fs-body)); overflow-wrap: anywhere; hyphens: auto; line-height: 1.15; }
 .system-hint {
   text-align: center;
   font-size: var(--fs-small);
