@@ -134,7 +134,7 @@ jobs:
           mkdir -p ~/.android
           echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > ~/.android/debug.keystore
       - name: Speech engine (sherpa-onnx AAR, not stored in git)
-        run: curl -fsSL -o app/android/app/libs/sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+        run: mkdir -p app/android/app/libs && curl -fsSL -o app/android/app/libs/sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
       - working-directory: app
         run: |
           pnpm install --frozen-lockfile
