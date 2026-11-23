@@ -38,6 +38,12 @@ export const tgAppPage = () => `<!doctype html>
   .ph img { width:100%; height:100%; object-fit:cover; display:block; }
   .ph .who { position:absolute; left:4px; bottom:4px; font-size:12px; background:#000a; color:#fff; padding:1px 6px; border-radius:8px; }
   .ph .x { position:absolute; right:4px; top:4px; width:30px; height:30px; padding:0; margin:0; border-radius:50%; background:#000b; color:#fff; font-size:16px; }
+  .fam { display:grid; grid-template-columns: repeat(3, 1fr); gap:14px 8px; }
+  .fam .p { text-align:center; min-width:0; }
+  .fam .pic { width:76px; height:76px; margin:0 auto 6px; border-radius:50%; object-fit:cover; background:#9aa4; display:grid; place-items:center; font-size:30px; color:#fff; font-weight:600; }
+  .fam .p.self .pic { outline: 3px solid var(--btn); outline-offset: 2px; }
+  .fam b { display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fam small { color: var(--hint); font-size:13px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .album a { color: var(--btn); text-decoration:none; word-break: break-all; }
 </style></head>
 <body>
@@ -48,6 +54,9 @@ export const tgAppPage = () => `<!doctype html>
     <div><b id="myName"></b><span id="myRel"></span><div class="msg" id="seenBy"></div></div>
   </div>
   <button class="big" id="callBtn"></button>
+
+  <h2 id="hFamily"></h2>
+  <div class="card"><div class="fam" id="famList"></div></div>
 
   <h2 id="hProfile"></h2>
   <div class="card">
@@ -96,8 +105,8 @@ if (tg) { tg.ready(); tg.expand(); }
 const initData = tg ? tg.initData : "";
 const $ = (id) => document.getElementById(id);
 const T = {
-  fr: { photos: "Photos", addAlbum: "Ajouter un album Google Photos", albumOk: "Album ajouté ✓ (il apparaît sur le Portal dans quelques minutes)", remove: "Retirer", delPhoto: "Supprimer cette photo du Portal ?", yourPhotos: "Les photos envoyées par la famille (vous pouvez supprimer les vôtres) :", call: (n) => "📹 Appeler " + n + " en vidéo", seen: (n) => n + " vous voit comme ça sur son Portal.", profile: "Mon profil", name: "Mon prénom", rel: (n) => "Mon lien avec " + n + " (fille, petit-fils, voisine…)", save: "Enregistrer", photo: "📷 Changer la photo", tgPhoto: "Photo Telegram", saved: "Enregistré ✓", photoOk: "Photo mise à jour ✓", noTgPhoto: "Pas de photo Telegram visible.", rem: (n) => "Rappels de " + n, remText: "Prendre les comprimés", add: "Ajouter le rappel", daily: "tous les jours", del: "Supprimer", lang: "Langue", bug: "Signaler un problème", bugPh: "Ce qui ne marche pas sur le Portal…", send: "Envoyer", sent: "Merci, c'est transmis ✓", support: "Recevoir les rapports techniques", calling: "Appel en cours…", none: "Aucun rappel." },
-  en: { photos: "Photos", addAlbum: "Add a Google Photos album", albumOk: "Album added ✓ (shows on the Portal in a few minutes)", remove: "Remove", delPhoto: "Delete this photo from the Portal?", yourPhotos: "Photos sent by the family (you can delete yours):", call: (n) => "📹 Video call " + n, seen: (n) => n + " sees you like this on the Portal.", profile: "My profile", name: "My first name", rel: (n) => "How " + n + " knows me (daughter, grandson, neighbour…)", save: "Save", photo: "📷 Change photo", tgPhoto: "Telegram photo", saved: "Saved ✓", photoOk: "Photo updated ✓", noTgPhoto: "No visible Telegram photo.", rem: (n) => n + "'s reminders", remText: "Take the pills", add: "Add reminder", daily: "every day", del: "Delete", lang: "Language", bug: "Report a problem", bugPh: "What does not work on the Portal…", send: "Send", sent: "Thanks, sent ✓", support: "Receive technical reports", calling: "Calling…", none: "No reminders." },
+  fr: { family: (n) => "La famille de " + n, you: "(vous)", photos: "Photos", addAlbum: "Ajouter un album Google Photos", albumOk: "Album ajouté ✓ (il apparaît sur le Portal dans quelques minutes)", remove: "Retirer", delPhoto: "Supprimer cette photo du Portal ?", yourPhotos: "Les photos envoyées par la famille (vous pouvez supprimer les vôtres) :", call: (n) => "📹 Appeler " + n + " en vidéo", seen: (n) => n + " vous voit comme ça sur son Portal.", profile: "Mon profil", name: "Mon prénom", rel: (n) => "Mon lien avec " + n + " (fille, petit-fils, voisine…)", save: "Enregistrer", photo: "📷 Changer la photo", tgPhoto: "Photo Telegram", saved: "Enregistré ✓", photoOk: "Photo mise à jour ✓", noTgPhoto: "Pas de photo Telegram visible.", rem: (n) => "Rappels de " + n, remText: "Prendre les comprimés", add: "Ajouter le rappel", daily: "tous les jours", del: "Supprimer", lang: "Langue", bug: "Signaler un problème", bugPh: "Ce qui ne marche pas sur le Portal…", send: "Envoyer", sent: "Merci, c'est transmis ✓", support: "Recevoir les rapports techniques", calling: "Appel en cours…", none: "Aucun rappel." },
+  en: { family: (n) => n + "'s family", you: "(you)", photos: "Photos", addAlbum: "Add a Google Photos album", albumOk: "Album added ✓ (shows on the Portal in a few minutes)", remove: "Remove", delPhoto: "Delete this photo from the Portal?", yourPhotos: "Photos sent by the family (you can delete yours):", call: (n) => "📹 Video call " + n, seen: (n) => n + " sees you like this on the Portal.", profile: "My profile", name: "My first name", rel: (n) => "How " + n + " knows me (daughter, grandson, neighbour…)", save: "Save", photo: "📷 Change photo", tgPhoto: "Telegram photo", saved: "Saved ✓", photoOk: "Photo updated ✓", noTgPhoto: "No visible Telegram photo.", rem: (n) => n + "'s reminders", remText: "Take the pills", add: "Add reminder", daily: "every day", del: "Delete", lang: "Language", bug: "Report a problem", bugPh: "What does not work on the Portal…", send: "Send", sent: "Thanks, sent ✓", support: "Receive technical reports", calling: "Calling…", none: "No reminders." },
 };
 let t = T.fr, me = null;
 async function api(path, opts = {}) {
@@ -137,6 +146,23 @@ function render() {
   $("hBug").textContent = t.bug; $("bugIn").placeholder = t.bugPh; $("bugBtn").textContent = t.send; $("lSupport").textContent = t.support;
   $("supportIn").checked = !!me.support;
 }
+async function loadFamily() {
+  const d = await api("/api/tg/family").catch(() => null);
+  if (!d) return;
+  $("hFamily").textContent = t.family(d.grandpaName);
+  const box = $("famList"); box.innerHTML = "";
+  const colors = ["#e07a2f", "#5b8def", "#3fa37a", "#b45bcf", "#d9534f", "#2a9fb0"];
+  d.family.forEach((c, i) => {
+    const div = document.createElement("div"); div.className = "p" + (c.me ? " self" : "");
+    let pic;
+    if (c.photoUrl) { pic = new Image(); pic.loading = "lazy"; pic.src = c.photoUrl; pic.alt = c.name; }
+    else { pic = document.createElement("div"); pic.textContent = (c.name || "?").slice(0, 1).toUpperCase(); pic.style.background = colors[i % colors.length]; }
+    pic.className = "pic";
+    const b = document.createElement("b"); b.textContent = c.name + (c.me ? " " + t.you : "");
+    const sm = document.createElement("small"); sm.textContent = c.relation || "";
+    div.append(pic, b, sm); box.appendChild(div);
+  });
+}
 async function loadPhotos() {
   const d = await api("/api/tg/photos").catch(() => null);
   if (!d) return;
@@ -171,7 +197,7 @@ $("albumAdd").onclick = async () => {
   catch (e) { say("photoMsg", e.message); }
 };
 async function load() {
-  try { me = await api("/api/tg/me"); render(); $("app").hidden = false; loadPhotos(); }
+  try { me = await api("/api/tg/me"); render(); $("app").hidden = false; loadFamily(); loadPhotos(); }
   catch (e) { $("err").hidden = false; $("err").textContent = e.message; }
 }
 $("callBtn").onclick = async () => {

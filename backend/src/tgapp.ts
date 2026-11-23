@@ -116,6 +116,30 @@ export async function handleTgApp(req: Request, base: Env, origin: string, path:
     const r = await createReport(env, origin, "telegram", text, contact.name);
     return json({ ok: true, delivered: r.delivered });
   }
+  // ---- the family: everyone who joined, with photo, name and link to grandpa ----
+  if (m === "GET" && path === "/api/tg/family") {
+    const { results } = await env.DB.prepare("SELECT id,name,relation,photo_r2_key,telegram_chat_id,created_at FROM contacts ORDER BY name").all<{
+      id: string;
+      name: string;
+      relation: string | null;
+      photo_r2_key: string | null;
+      telegram_chat_id: string | null;
+      created_at: number;
+    }>();
+    return json({
+      grandpaName: s.grandpaName,
+      family: await Promise.all(
+        results.map(async (c) => ({
+          name: c.name,
+          relation: c.relation,
+          photoUrl: c.photo_r2_key ? await signedUrl(env, origin, `/c/${c.id}`) : null,
+          me: c.id === contact.id,
+          since: c.created_at,
+        })),
+      ),
+    });
+  }
+
   // ---- photos: shared albums + photos sent by the family (each person can delete their own) ----
   if (m === "GET" && path === "/api/tg/photos") {
     const albums = await Promise.all(
