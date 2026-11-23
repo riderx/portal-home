@@ -155,6 +155,8 @@ class Session {
     const node = new AudioWorkletNode(this.inCtx, "pcm-out");
     node.port.onmessage = (e) => this.onMic(e.data as ArrayBuffer);
     src.connect(node);
+    const tr = this.stream.getAudioTracks()[0];
+    logger.info("live: mic", JSON.stringify(tr?.getSettings?.() ?? {}), "muted", tr?.muted, tr?.readyState, "ctx", this.inCtx.sampleRate, this.inCtx.state);
     // Keep the graph pulled without making a sound.
     const mute = this.inCtx.createGain();
     mute.gain.value = 0;
@@ -199,8 +201,17 @@ class Session {
     });
   }
 
+  // Diagnostics: is the mic really giving us sound? (logged when the session ends)
+  micFrames = 0;
+  micPeak = 0;
   private onMic(buf: ArrayBuffer) {
     if (this.stopped) return;
+    this.micFrames++;
+    const pcm = new Int16Array(buf);
+    for (let i = 0; i < pcm.length; i += 4) {
+      const v = Math.abs(pcm[i]);
+      if (v > this.micPeak) this.micPeak = v;
+    }
     const b64 = b64FromBytes(new Uint8Array(buf));
     if (!this.ready) {
       this.pending.push(b64);
@@ -388,7 +399,7 @@ class Session {
     if (this.toolBusy || this.playing() || this.userText) return;
     const idle = now - this.lastActivity;
     if ((!this.heardSpeech && idle > NO_SPEECH_MS) || (this.heardSpeech && idle > IDLE_MS) || now - this.started > MAX_MS) {
-      logger.info("live: idle close", Math.round((now - this.started) / 1000) + " s", "interruptions", this.interruptions);
+      logger.info("live: idle close", Math.round((now - this.started) / 1000) + " s", "interruptions", this.interruptions, "mic frames", this.micFrames, "peak", this.micPeak);
       this.hooks.closeAssistant();
     }
     // Back to "listening" (keeping the reply and card on screen) once the answer has been said.
