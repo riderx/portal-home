@@ -32,6 +32,31 @@ interface Card {
   points: { label: string; value: number }[] | null;
   unit: string | null;
   value: string | null;
+  imageUrl?: string | null;
+}
+
+/**
+ * A picture for a card: the main image of the Wikipedia article about `subject` (a person, a place, a thing, a dish…),
+ * in the home's language first, then English. Null when there is none.
+ */
+async function wikiImage(subject: string, lang: string): Promise<string | null> {
+  const headers = { "user-agent": "PortalHome/1.0 (photo frame for elderly people)" };
+  for (const l of [lang, "en"].filter((x, i, a) => a.indexOf(x) === i)) {
+    try {
+      const q = new URLSearchParams({
+        action: "query", format: "json", generator: "search", gsrsearch: subject, gsrlimit: "1",
+        prop: "pageimages", piprop: "thumbnail", pithumbsize: "800", redirects: "1",
+      });
+      const r = await fetch(`https://${l}.wikipedia.org/w/api.php?${q}`, { headers, cf: { cacheTtl: 86400 } } as RequestInit);
+      if (!r.ok) continue;
+      const j = (await r.json()) as { query?: { pages?: Record<string, { thumbnail?: { source?: string } }> } };
+      const src = Object.values(j.query?.pages ?? {})[0]?.thumbnail?.source;
+      if (src) return src;
+    } catch {
+      /* next language */
+    }
+  }
+  return null;
 }
 
 interface Ctx {
@@ -121,7 +146,10 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       "automatically for weather); subtitle max 50 characters or null; list: max 5 items, label max 22 characters, value max " +
       "10 characters, detail max 40 characters; chart: max 7 points, labels max 6 characters (abbreviate: 'Lun', '2024'); " +
       "big_number value max 12 characters; text: max 2 items of 90 characters. Plain words, no emojis, no markdown. " +
-      "When a card is shown, keep the spoken reply to 1-2 short sentences: the card carries the details.",
+      "When a card is shown, keep the spoken reply to 1-2 short sentences: the card carries the details. " +
+      "image: when the answer is about something that can be pictured (a person, a place, a monument, an animal, a plant, a " +
+      "dish, a painting, a car…), give its name as a Wikipedia-style subject (\"Emmanuel Macron\", \"Tour Eiffel\", " +
+      "\"Tarte Tatin\"): its photo is shown on the card. Empty string otherwise (weather, lists of reminders, numbers).",
     strict: true,
     input_schema: obj({
       kind: { type: "string", enum: ["weather_week", "weather_today", "list", "chart", "big_number", "text"] },
@@ -134,6 +162,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       points: { type: ["array", "null"], items: obj({ label: { type: "string" }, value: { type: "number" } }) },
       unit: { type: ["string", "null"] },
       value: { type: ["string", "null"] },
+      image: { type: "string", description: "Subject to picture, or empty string" },
     }),
   },
   {
@@ -222,7 +251,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     input_schema: obj({
       mode: { type: "string", enum: ["archive", "delete"] },
       scope: { type: "string", enum: ["read", "all", "sender"] },
-      sender: { type: ["string", "null"] },
+      sender: { type: "string", description: "Name for scope 'sender', else empty string" },
     }),
   },
   {
@@ -541,6 +570,7 @@ async function runTool(
         points,
         unit: str(input.unit, 12),
         value: str(input.value, 16),
+        imageUrl: typeof input.image === "string" && input.image.trim() ? await wikiImage(input.image.trim(), settings(env).language) : null,
       };
       actions.push({ type: "show_card", card });
       return "Shown on screen.";
@@ -934,7 +964,9 @@ function liveSystem(env: Env) {
     `How to talk:\n` +
     `- Always speak ${langName(s.language)}${fr ? " (French from France)" : ""}, unless they clearly speak another language.\n` +
     `- Warm, calm, patient, a little slow. Short: 1–3 sentences. Plain words. Say numbers, dates and times the way people say them.\n` +
-    `- Background TV, radio or people talking to each other are not for you: stay silent unless someone talks to you.\n` +
+    `- Background TV, radio or people talking to each other are not for you: stay completely silent (say nothing, call no ` +
+    `tool) unless someone talks to you. A news anchor, an advert, a film dialogue, a sentence that makes no sense here = TV.\n` +
+    `- If they say "stop", "arrête", "chut", "ça suffit", "tais-toi": stop talking at once and wait (don't apologise at length).\n` +
     `- Use their names (below) and what you remember about them naturally.\n\n` +
     `When to call ask_claude (most of the time when they ask for something):\n` +
     `- ANY action: calling someone, reminders, messages (read, answer, mark read), photos, volume, brightness, settings, ` +
@@ -1007,7 +1039,7 @@ export async function liveSession(req: Request, env: Env, origin: string) {
     tools: LIVE_TOOLS,
     realtimeInputConfig: {
       automaticActivityDetection: {
-        startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
+        startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
         endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
         prefixPaddingMs: 200,
         silenceDurationMs: 800,

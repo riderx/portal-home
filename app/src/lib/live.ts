@@ -29,6 +29,8 @@ export interface LiveSession {
 
 const NO_SPEECH_MS = 12000; // after the wake word: nothing said → close
 const IDLE_MS = 15000; // after an answer: nothing more said → close
+const CHATTER_MS = 25000; // speech heard but the model stays silent (TV…) → close
+const STOP_WORDS = /\b(stop|arr[eê]te[sz]?|chut|tais[- ]toi|taisez[- ]vous|silence|ça suffit|ca suffit|assez)\b/i;
 const MAX_MS = 10 * 60000;
 
 let active: Session | null = null;
@@ -63,6 +65,11 @@ export async function startLive(hooks: LiveHooks, firstText = ""): Promise<boole
 /** Remote test: type something to the live voice as if it had been said. */
 export function liveSay(text: string) {
   active?.say(text);
+}
+
+/** Silence the current answer (tap on the screen while it talks). */
+export function liveHush() {
+  active?.hush("tap");
 }
 
 export function stopLive(reason = "closed") {
@@ -118,6 +125,8 @@ class Session {
   private replyText = "";
   private lines: string[] = []; // this conversation, for Claude's context
   private lastActivity = Date.now();
+  private lastModelAt = Date.now(); // last time the model said or did something (TV chatter alone doesn't count)
+  private hushed = false; // he said "stop" / tapped the screen: drop the rest of this answer
   private heardSpeech = false;
   private toolBusy = false;
   private after: null | (() => void) = null; // run once the current answer has been played (call, end)
@@ -305,6 +314,8 @@ class Session {
       this.heardSpeech = true;
       this.lastActivity = Date.now();
       this.ui({ phase: "listening", partial: this.userText.trim() });
+      // "Stop", "arrête", "chut"… while it talks: silence at once, even if the model did not notice the interruption.
+      if (this.playing() && STOP_WORDS.test(this.userText)) this.hush("stop word");
     }
     if (sc.interrupted) {
       this.interruptions++;
@@ -313,8 +324,8 @@ class Session {
     }
     for (const p of sc.modelTurn?.parts || []) {
       if (p.inlineData?.data) {
-        this.play(p.inlineData.data);
-        this.lastActivity = Date.now();
+        this.lastModelAt = this.lastActivity = Date.now();
+        if (!this.hushed) this.play(p.inlineData.data);
       }
     }
     if (sc.outputTranscription?.text) {
@@ -324,6 +335,8 @@ class Session {
       this.ui({ phase: "speaking", transcript: this.userText.trim(), partial: "", reply: this.replyText.trim() });
     }
     if (sc.turnComplete) {
+      this.hushed = false;
+      this.lastModelAt = Date.now();
       if (this.after) this.afterTurnDone = true;
       this.finishTurn();
       this.lastActivity = Date.now();
@@ -340,9 +353,19 @@ class Session {
     this.replyText = "";
   }
 
+  /** Stop talking now (stop word or a tap on the screen); the conversation stays open. */
+  hush(why: string) {
+    if (!this.playing() && !this.hushed) return;
+    logger.info("live: hush", why);
+    this.hushed = true;
+    this.flushPlayback();
+    this.lastModelAt = this.lastActivity = Date.now();
+    this.ui({ phase: "listening", partial: "" });
+  }
+
   private async onTool(fc: { id: string; name: string; args?: Record<string, unknown> }) {
     logger.info("live: tool", fc.name, JSON.stringify(fc.args || {}).slice(0, 200));
-    this.lastActivity = Date.now();
+    this.lastModelAt = this.lastActivity = Date.now();
     if (fc.name === "end_conversation") {
       this.send({ toolResponse: { functionResponses: [{ id: fc.id, name: fc.name, response: { result: "ok" } }] } });
       this.arm(() => this.hooks.closeAssistant());
@@ -403,7 +426,15 @@ class Session {
       window.setTimeout(f, 400);
       return;
     }
-    if (this.toolBusy || this.playing() || this.userText) return;
+    if (this.toolBusy || this.playing()) return;
+    // Only background speech (TV, radio, people talking among themselves) and the model has said nothing for 25 s:
+    // it is not talking to us → close.
+    if (this.heardSpeech && now - this.lastModelAt > CHATTER_MS) {
+      logger.info("live: idle close (background speech only)", Math.round((now - this.started) / 1000) + " s");
+      this.hooks.closeAssistant();
+      return;
+    }
+    if (this.userText) return;
     const idle = now - this.lastActivity;
     if ((!this.heardSpeech && idle > NO_SPEECH_MS) || (this.heardSpeech && idle > IDLE_MS) || now - this.started > MAX_MS) {
       logger.info("live: idle close", Math.round((now - this.started) / 1000) + " s", "interruptions", this.interruptions, "mic frames", this.micFrames, "peak", this.micPeak);

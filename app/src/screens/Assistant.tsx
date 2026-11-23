@@ -2,6 +2,8 @@ import { CardView } from "./Card";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { closeAssistant, startListening } from "../lib/assistant";
+import { liveActive, liveHush } from "../lib/live";
+import { PortalNative, safeNative } from "../lib/native";
 import { useT } from "../lib/i18n";
 import type { AssistantInfo } from "../lib/store";
 
@@ -39,7 +41,17 @@ export function Assistant({ a }: { a: AssistantInfo }) {
   const label = a.phase === "listening" ? T.listening : a.phase === "thinking" ? T.thinking : null;
   const heard = a.phase === "listening" ? a.partial : a.transcript;
   return (
-    <div className={`screen assistant is-${a.phase} ${a.card ? "has-card" : ""}`} role="dialog" aria-live="polite">
+    <div
+      className={`screen assistant is-${a.phase} ${a.card ? "has-card" : ""}`}
+      role="dialog"
+      aria-live="polite"
+      onClick={() => {
+        // A tap anywhere while it talks: silence (the conversation stays open).
+        if (a.phase !== "speaking") return;
+        if (liveActive()) liveHush();
+        else void safeNative(() => PortalNative.stopSpeaking(), undefined);
+      }}
+    >
       {a.card && (
         <div className="assistant-card">
           <CardView card={a.card} />

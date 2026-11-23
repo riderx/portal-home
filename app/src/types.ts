@@ -128,6 +128,8 @@ export interface Card {
   points: { label: string; value: number }[] | null;
   unit: string | null;
   value: string | null;
+  /** Photo of the subject (person, place, dish…), from Wikipedia. */
+  imageUrl?: string | null;
 }
 
 export interface AssistantResponse {

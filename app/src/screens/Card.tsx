@@ -188,10 +188,14 @@ export function CardView({ card }: { card: Card }) {
   // Never repeat the city: only add it when the title does not already say it.
   const isWeather = card.kind === "weather_week" || card.kind === "weather_today";
   const subtitle = card.subtitle || (isWeather && city && !card.title.toLowerCase().includes(city.toLowerCase()) ? city : null);
+  const [imgOk, setImgOk] = useState(true);
+  useEffect(() => setImgOk(true), [card.imageUrl]);
+  const showImg = !!card.imageUrl && imgOk && !isWeather;
   return (
-    <section className={`card card-${card.kind}`} aria-live="polite">
+    <section className={`card card-${card.kind} ${showImg ? "has-image" : ""}`} aria-live="polite">
       <h2 className="card-title">{card.title}</h2>
       {subtitle && <p className="card-subtitle">{subtitle}</p>}
+      {showImg && <img className="card-image" src={card.imageUrl!} alt="" onError={() => setImgOk(false)} />}
       {body}
     </section>
   );

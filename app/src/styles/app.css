@@ -1653,6 +1653,19 @@ img {
 .card-loading {
   flex: 1;
 }
+/* A photo of the subject (person, place, dish…): takes the room, the text stays readable below it. */
+.card-image {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  border-radius: calc(var(--radius) * 0.7);
+  margin: 0.5em 0 0.4em;
+  background: rgba(243, 238, 230, 0.06);
+}
+.card.has-image .card-big { flex: 0 0 auto; font-size: var(--fs-huge); }
+.card.has-image .card-list { flex: 0 0 auto; }
 .card-week,
 .card-hours,
 .card-chart {
