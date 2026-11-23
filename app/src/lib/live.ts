@@ -165,7 +165,7 @@ class Session {
 
   private connect(cfg: LiveSession) {
     return new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(`${cfg.url}?access_token=${encodeURIComponent(cfg.token)}`);
+      const ws = new WebSocket(cfg.token ? `${cfg.url}?access_token=${encodeURIComponent(cfg.token)}` : cfg.url);
       this.ws = ws;
       const timer = window.setTimeout(() => reject(new Error("live: setup timeout")), 8000);
       ws.onopen = () => ws.send(JSON.stringify({ setup: cfg.setup }));

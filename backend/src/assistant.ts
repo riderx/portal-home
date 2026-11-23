@@ -815,7 +815,6 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
 // device calls /api/device/assistant with the request and speaks Claude's answer through Gemini).
 
 export const LIVE_MODEL = "models/gemini-3.8-live";
-const LIVE_WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
 
 function liveSystem(env: Env) {
   const s = settings(env);
@@ -873,7 +872,7 @@ const LIVE_TOOLS = [
 ];
 
 /** POST /api/device/live → a one-use Gemini token (the API key never leaves the hub) and the session setup. */
-export async function liveSession(req: Request, env: Env) {
+export async function liveSession(req: Request, env: Env, origin: string) {
   const key = env.GEMINI_API_KEY;
   if (!key) throw new HttpError(404, "live voice not configured");
   let ctx: Ctx = {};
@@ -897,7 +896,7 @@ export async function liveSession(req: Request, env: Env) {
     realtimeInputConfig: {
       automaticActivityDetection: {
         startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
-        endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
+        endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
         prefixPaddingMs: 200,
         silenceDurationMs: 800,
       },
@@ -907,20 +906,41 @@ export async function liveSession(req: Request, env: Env) {
     outputAudioTranscription: {},
     contextWindowCompression: { triggerTokens: 25000, slidingWindow: { targetTokens: 8000 } },
   };
-  const now = Date.now();
-  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
-    method: "POST",
-    headers: { "x-goog-api-key": key, "content-type": "application/json" },
-    body: JSON.stringify({
-      uses: 1,
-      expireTime: new Date(now + 30 * 60_000).toISOString(),
-      newSessionExpireTime: new Date(now + 2 * 60_000).toISOString(),
-    }),
+  // The Portal connects through the hub (GET /live-ws/<expiry>?sig=…): Google's one-use-token endpoint
+  // (BidiGenerateContentConstrained) often stalls on audio input (speech start detected, never answered),
+  // while the plain endpoint with the key is reliable.
+  const ws = (await signedUrl(env, origin, `/live-ws/${Date.now() + 2 * 60_000}`)).replace(/^http/, "ws");
+  return { url: ws, token: "", setup };
+}
+
+/**
+ * WebSocket proxy to the Live API with the hub's own key (no one-use token, plain BidiGenerateContent).
+ * Used by the Portal when settings.liveVia = "hub", and for diagnostics.
+ */
+export async function liveProxy(env: Env) {
+  const key = env.GEMINI_API_KEY;
+  if (!key) throw new HttpError(404, "live voice not configured");
+  const up = await fetch("https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", {
+    headers: { Upgrade: "websocket", "x-goog-api-key": key },
   });
-  const j = (await r.json().catch(() => ({}))) as { name?: string; error?: { message?: string } };
-  if (!r.ok || !j.name) {
-    console.error("gemini token failed", r.status, j.error?.message);
-    throw new HttpError(502, "live voice unavailable");
-  }
-  return { url: LIVE_WS, token: j.name, setup };
+  const uws = up.webSocket;
+  if (!uws) throw new HttpError(502, `live upstream ${up.status}`);
+  uws.accept();
+  const pair = new WebSocketPair();
+  const [client, server] = Object.values(pair);
+  server.accept();
+  const dec = new TextDecoder();
+  const text = async (d: unknown) =>
+    typeof d === "string" ? d : d instanceof ArrayBuffer ? dec.decode(d) : d instanceof Blob ? await d.text() : String(d);
+  // Gemini sends JSON in binary frames: pass it on as text.
+  server.addEventListener("message", async (e) => uws.send(await text(e.data)));
+  uws.addEventListener("message", async (e) => server.send(await text(e.data)));
+  const close = (ws: WebSocket, code: number, reason: string) => {
+    try {
+      ws.close(code === 1005 ? 1000 : code, reason);
+    } catch {}
+  };
+  server.addEventListener("close", (e) => close(uws, e.code, e.reason));
+  uws.addEventListener("close", (e) => close(server, e.code, e.reason));
+  return new Response(null, { status: 101, webSocket: client });
 }

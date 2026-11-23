@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
-import { handleAssistant, liveSession } from "./assistant";
+import { handleAssistant, liveSession, liveProxy } from "./assistant";
 import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
 import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
@@ -100,6 +100,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
   if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
   if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) return html(callPage(p[1]));
 
+  // ---- live voice: WebSocket to Gemini through the hub, with a short-lived signed ticket (browsers can't set headers) ----
+  if (m === "GET" && (p = path.match(/^\/live-ws\/(\d+)$/))) {
+    if (Number(p[1]) < Date.now() || !(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad ticket");
+    return liveProxy(env);
+  }
+
   // ---- signed media ----
   if (m === "GET" && (p = path.match(/^\/(p|c)\/([\w-]+)$/))) {
     if (!(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad signature");
@@ -186,6 +192,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
       return json({ ok: true });
     }
     if (m === "POST" && path === "/api/admin/agent") return adminQueue(req, env);
+    if (m === "GET" && path === "/api/admin/live-ws") return liveProxy(env);
     if (m === "GET" && (p = path.match(/^\/api\/admin\/agent\/([\w-]+)$/))) return adminCommand(env, p[1]);
     if (m === "PUT" && (p = path.match(/^\/api\/admin\/files\/([\w.-]+)$/))) {
       await env.PHOTOS.put(`files/${p[1]}`, req.body, {
@@ -208,7 +215,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     if (m === "GET" && path === "/api/device/feed")
       return json({ items: await feedItems(env, origin, Number(url.searchParams.get("limit") ?? 500)) });
     if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, origin));
-    if (m === "POST" && path === "/api/device/live") return json(await liveSession(req, env));
+    if (m === "POST" && path === "/api/device/live") return json(await liveSession(req, env, origin));
     if (m === "GET" && path === "/api/device/weather") {
       // Open-Meteo is IPv4-only; some Wi-Fi networks only give the Portal IPv6. Same query, fetched from here.
       const r = await fetch(`https://api.open-meteo.com/v1/forecast?${url.searchParams.toString()}`);
