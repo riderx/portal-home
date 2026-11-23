@@ -1,0 +1,24 @@
+name: Zero Trust DNS
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: status | setup | domains | block
+        default: status
+      days:
+        description: "domains: how many days back"
+        default: "1"
+      block_domains:
+        description: "block: space-separated domains"
+        default: ""
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/zero-trust.sh "${{ inputs.action }}"
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DAYS: ${{ inputs.days }}
+          BLOCK_DOMAINS: ${{ inputs.block_domains }}
