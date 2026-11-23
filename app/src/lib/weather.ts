@@ -35,6 +35,24 @@ export function weatherString(): string {
   return `${where}${Math.round(w.temp)} °C, ${weatherLabel(w)} (min ${Math.round(w.min)} °C, max ${Math.round(w.max)} °C)`;
 }
 
+/**
+ * Open-Meteo forecast (query string without the "?"). Direct first; through the hub when the Portal's network
+ * can't reach it (Open-Meteo is IPv4-only and some Wi-Fi networks only give the Portal IPv6).
+ */
+let viaHub = false;
+export async function openMeteo(query: string): Promise<any> {
+  if (!viaHub) {
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { signal: AbortSignal.timeout(6000) });
+      if (r.ok) return await r.json();
+    } catch {
+      viaHub = true; // remember: don't wait 6 s every time on this network
+      window.setTimeout(() => (viaHub = false), 30 * 60000);
+    }
+  }
+  return hub.weather(query);
+}
+
 let timer: number | null = null;
 let lastKey = "";
 
@@ -51,12 +69,7 @@ export async function refreshWeather(force = false) {
   try {
     // Direct first; through the hub when the Portal's network can't reach Open-Meteo (IPv4-only host, and some
     // Wi-Fi networks only give the Portal IPv6).
-    const j = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { signal: AbortSignal.timeout(8000) })
-      .then((r) => {
-        if (!r.ok) throw new Error("open-meteo " + r.status);
-        return r.json();
-      })
-      .catch(() => hub.weather(query));
+    const j = await openMeteo(query);
     const w: WeatherInfo = {
       temp: j.current.temperature_2m,
       code: j.current.weather_code,

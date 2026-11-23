@@ -4,7 +4,7 @@ import { type ReactElement, useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { locale } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import { kindOf } from "../lib/weather";
+import { kindOf, openMeteo } from "../lib/weather";
 import qrcode from "qrcode-generator";
 import type { Card } from "../types";
 
@@ -28,14 +28,13 @@ function useForecast(kind: Card["kind"]) {
   useEffect(() => {
     if (!lat && !lon) return;
     if (kind !== "weather_week" && kind !== "weather_today") return;
-    const url =
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto` +
+    const query =
+      `latitude=${lat}&longitude=${lon}&timezone=auto` +
       (kind === "weather_week"
         ? "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7"
         : "&hourly=temperature_2m,weather_code&forecast_hours=24");
     let alive = true;
-    fetch(url)
-      .then((r) => r.json())
+    openMeteo(query)
       .then((j) => {
         if (!alive) return;
         if (kind === "weather_week")
