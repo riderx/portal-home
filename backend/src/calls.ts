@@ -7,31 +7,67 @@ import { HttpError, newId } from "./util";
 const roomUrl = (origin: string, room: string, name: string, role: "grandpa" | "family") =>
   `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}`;
 
-/** Grandpa → family member. Notifies them on Telegram with a join link. */
-export async function createOutgoingCall(env: Env, origin: string, contactId: string) {
-  const contact = await env.DB.prepare("SELECT id,name,telegram_chat_id FROM contacts WHERE id=?1")
-    .bind(contactId)
-    .first<{ id: string; name: string; telegram_chat_id: string | null }>();
-  if (!contact) throw new HttpError(404, "unknown contact");
-  const s = settings(env);
-  const room = newId("room");
-  const callId = newId("call");
-  await env.DB.prepare("INSERT INTO calls(id,room,direction,contact_name,status,created_at) VALUES(?1,?2,'outgoing',?3,'ringing',?4)")
-    .bind(callId, room, contact.name, Date.now())
-    .run();
-  if (contact.telegram_chat_id) {
-    await sendTelegram(
-      env,
-      contact.telegram_chat_id,
-      `📞 ${s.grandpaName} vous appelle ! Touchez le lien pour rejoindre l'appel vidéo :\n${roomUrl(origin, room, contact.name, "family")}`,
-    );
+/** The call going on right now (someone is in its room), if any: lets more people join it (group call). */
+export async function activeCall(env: Env): Promise<{ callId: string; room: string; grandpaIn: boolean; names: string[] } | null> {
+  const { results } = await env.DB.prepare(
+    "SELECT id,room FROM calls WHERE status IN ('ringing','answered') AND created_at > ?1 ORDER BY created_at DESC LIMIT 3",
+  )
+    .bind(Date.now() - 3 * 3600_000)
+    .all<{ id: string; room: string }>();
+  for (const c of results) {
+    const r = await env.CALL_ROOM.get(env.CALL_ROOM.idFromName(c.room)).fetch(`https://room/${c.room}/count`);
+    const j = (await r.json()) as { count: number; grandpaIn: boolean; names: string[] };
+    if (j.count > 0) return { callId: c.id, room: c.room, grandpaIn: j.grandpaIn, names: j.names };
   }
-  return { callId, contactName: contact.name, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa") };
+  return null;
 }
 
-/** Family member → grandpa. Rings the Portal via a state event. */
+/**
+ * Grandpa → family member(s). contactId "all" = everyone in the family (group call). If a call is already going
+ * on, the person is invited into it instead (group call). Notifies them on Telegram with a join link.
+ */
+export async function createOutgoingCall(env: Env, origin: string, contactId: string) {
+  const { results: all } = await env.DB.prepare("SELECT id,name,telegram_chat_id FROM contacts WHERE telegram_chat_id IS NOT NULL").all<{
+    id: string;
+    name: string;
+    telegram_chat_id: string | null;
+  }>();
+  const targets =
+    contactId === "all"
+      ? all
+      : [
+          await env.DB.prepare("SELECT id,name,telegram_chat_id FROM contacts WHERE id=?1")
+            .bind(contactId)
+            .first<{ id: string; name: string; telegram_chat_id: string | null }>(),
+        ].filter((c): c is { id: string; name: string; telegram_chat_id: string | null } => !!c);
+  if (!targets.length) throw new HttpError(404, contactId === "all" ? "no family member on Telegram yet" : "unknown contact");
+  const s = settings(env);
+  const live = await activeCall(env).catch(() => null);
+  const room = live?.room ?? newId("room");
+  const callId = live?.callId ?? newId("call");
+  const contactName = contactId === "all" ? "la famille" : targets[0].name;
+  if (!live)
+    await env.DB.prepare("INSERT INTO calls(id,room,direction,contact_name,status,created_at) VALUES(?1,?2,'outgoing',?3,'ringing',?4)")
+      .bind(callId, room, contactName, Date.now())
+      .run();
+  const group = contactId === "all" || !!live;
+  await Promise.all(
+    targets.map((c) =>
+      sendTelegram(
+        env,
+        c.telegram_chat_id!,
+        `📞 ${s.grandpaName} vous appelle${group ? " (appel de groupe)" : ""} ! Touchez le lien pour rejoindre l'appel vidéo :\n${roomUrl(origin, room, c.name, "family")}`,
+      ),
+    ),
+  );
+  return { callId, contactName, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa"), joinedLive: !!live && live.grandpaIn };
+}
+
+/** Family member → grandpa. Rings the Portal via a state event. If a call is going on, joins it (group call). */
 export async function createIncomingCall(env: Env, origin: string, fromName: string) {
   const s = settings(env);
+  const live = await activeCall(env).catch(() => null);
+  if (live) return { callId: live.callId, familyUrl: roomUrl(origin, live.room, fromName, "family"), joining: live.names };
   const room = newId("room");
   const callId = newId("call");
   const grandpaUrl = roomUrl(origin, room, s.grandpaName, "grandpa");
@@ -86,29 +122,53 @@ interface RTCIceServerLike {
 }
 
 /**
- * Minimal 1:1 signaling relay. Uses WebSocket hibernation so idle rooms cost nothing.
- * Protocol (JSON): server → {type:"welcome", peers}, {type:"peer-joined"}, {type:"peer-left"};
- * clients relay {type:"offer"|"answer"|"ice"|"bye", ...} which is forwarded to the other peer.
+ * Signaling relay for a small group call (mesh, up to MAX_PEERS). WebSocket hibernation: idle rooms cost nothing.
+ * Server → client: {type:"welcome", id, peers:[{id,name}]}, {type:"peer-joined", id, name}, {type:"peer-left", id}.
+ * Client → server: {type:"offer"|"answer"|"ice"|"bye", to?, ...}; the server stamps `from` and forwards it to `to`
+ * (or to everyone when `to` is missing). GET …/count returns the number of people in the room.
  */
+const MAX_PEERS = 6;
 export class CallRoom extends DurableObject<Env> {
   async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname.endsWith("/count")) {
+      const people = this.ctx.getWebSockets().map((w) => w.deserializeAttachment() as { name: string; role: string });
+      return Response.json({ count: people.length, grandpaIn: people.some((p) => p.role === "grandpa"), names: people.map((p) => p.name) });
+    }
     if (req.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
     const existing = this.ctx.getWebSockets();
-    if (existing.length >= 2) return new Response("room full", { status: 409 });
+    if (existing.length >= MAX_PEERS) return new Response("room full", { status: 409 });
+    const id = crypto.randomUUID().slice(0, 8);
+    const name = (url.searchParams.get("name") || "").slice(0, 40);
+    const role = url.searchParams.get("role") === "grandpa" ? "grandpa" : "family";
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    pair[1].send(JSON.stringify({ type: "welcome", peers: existing.length }));
-    for (const ws of existing) ws.send(JSON.stringify({ type: "peer-joined" }));
+    pair[1].serializeAttachment({ id, name, role });
+    const peers = existing.map((w) => w.deserializeAttachment() as { id: string; name: string });
+    pair[1].send(JSON.stringify({ type: "welcome", id, peers }));
+    for (const ws of existing) ws.send(JSON.stringify({ type: "peer-joined", id, name }));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== "string" || message.length > 64_000) return;
-    for (const other of this.ctx.getWebSockets()) if (other !== ws) other.send(message);
+    let m: Record<string, unknown>;
+    try {
+      m = JSON.parse(message);
+    } catch {
+      return;
+    }
+    const me = ws.deserializeAttachment() as { id: string };
+    const out = JSON.stringify({ ...m, from: me.id });
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === ws) continue;
+      if (m.to && (other.deserializeAttachment() as { id: string }).id !== m.to) continue;
+      other.send(out);
+    }
   }
 
   async webSocketClose(ws: WebSocket) {
-    for (const other of this.ctx.getWebSockets()) if (other !== ws) other.send(JSON.stringify({ type: "peer-left" }));
+    const me = ws.deserializeAttachment() as { id: string } | null;
+    for (const other of this.ctx.getWebSockets()) if (other !== ws) other.send(JSON.stringify({ type: "peer-left", id: me?.id }));
   }
 }
-

@@ -285,8 +285,9 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   }
 
   if (text === "/call") {
-    const { familyUrl } = await createIncomingCall(env, origin, contact.name);
-    return reply(`📞 Ça sonne chez ${s.grandpaName}… Rejoignez l'appel ici : ${familyUrl}`);
+    const call = await createIncomingCall(env, origin, contact.name);
+    if ("joining" in call && call.joining) return reply(`📞 Un appel est en cours (${call.joining.join(", ")}). Rejoignez-le ici : ${call.familyUrl}`);
+    return reply(`📞 Ça sonne chez ${s.grandpaName}… Rejoignez l'appel ici : ${call.familyUrl}`);
   }
   if (text.startsWith("/remind")) {
     const m = text.match(/^\/remind\s+(\d{1,2}):(\d{2})\s+(.+)$/);

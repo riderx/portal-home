@@ -47,11 +47,18 @@ export function Contacts() {
       <header className="bar bar-top">
         <Button icon="back" label={T.back} onPress={() => go("home")} />
         <h1 className="screen-title">{T.whoToCall}</h1>
-        {pages > 1 ? (
-          <Button icon="people" label={T.morePeople} onPress={() => setPage((p) => (p + 1) % pages)} />
-        ) : (
-          <span className="bar-spacer" />
-        )}
+        <span className="bar-actions">
+          {sorted.length > 1 && (
+            // Group call: everyone in the family gets the link on Telegram and joins the same call.
+            <Button
+              icon="people"
+              tone="accent"
+              label={T.callEveryone}
+              onPress={() => void startCall({ id: "all", name: T.wholeFamily, channel: "web" }, { video: true })}
+            />
+          )}
+          {pages > 1 && <Button icon="people" label={T.morePeople} onPress={() => setPage((p) => (p + 1) % pages)} />}
+        </span>
       </header>
       {needsBridge && bridgeState !== "open" && bridgeState !== "off" && (
         <p className="banner" role="status">

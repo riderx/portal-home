@@ -401,6 +401,9 @@ function applyScene() {
     case "system":
       go("system");
       break;
+    case "contacts":
+      go("contacts");
+      break;
     case "privacy-badge":
       setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: true, camOff: true, hint: null } }));
       break;

@@ -599,6 +599,7 @@ img {
 .contacts {
   background: radial-gradient(ellipse at 50% 0%, #2a211a 0%, var(--bg) 70%);
 }
+.bar-actions { display: flex; gap: var(--gap); justify-content: flex-end; }
 .contact-grid {
   flex: 1 1 auto;
   display: grid;

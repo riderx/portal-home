@@ -61,7 +61,9 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: "call_family_member",
     description:
       "Start a video call with a family member from the contact list. Use the contact's name exactly as listed. " +
-      "If the request is ambiguous (e.g. two people match 'my grandson'), ask which one instead of calling.",
+      "If the request is ambiguous (e.g. two people match 'my grandson'), ask which one instead of calling. " +
+      "Group calls: name \"famille\" calls the whole family at once (\"appelle toute la famille\"); calling someone while a " +
+      "call is going on invites them into it (\"ajoute Marie à l'appel\"). Up to 6 people.",
     strict: true,
     input_schema: obj({ name: { type: "string", description: "Contact name from the list" } }),
   },
@@ -403,10 +405,16 @@ async function runTool(
 ): Promise<string> {
   switch (name) {
     case "call_family_member": {
+      if (/^(la |toute la |tous? |toute )?(famille|tout le monde|everyone|family|all)$/i.test(String(input.name ?? "").trim())) {
+        const call = await createOutgoingCall(env, origin, "all");
+        if (!call.joinedLive) actions.push({ type: "start_call", ...call });
+        return call.joinedLive ? "The whole family was invited into the current call." : "Group call with the whole family: everyone was notified on their phone.";
+      }
       const matches = findContact(contacts, String(input.name ?? ""));
       if (matches.length === 0) return `No contact named "${input.name}". Contacts: ${contacts.map((c) => c.name).join(", ")}`;
       if (matches.length > 1) return `Ambiguous: ${matches.map((c) => c.name).join(", ")}. Ask which one.`;
       const call = await createOutgoingCall(env, origin, matches[0].id);
+      if (call.joinedLive) return `${call.contactName} was invited into the current call (group call); they were notified on their phone.`;
       actions.push({ type: "start_call", ...call });
       return `Calling ${call.contactName} now (they were notified on their phone).`;
     }
