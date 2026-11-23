@@ -32,46 +32,69 @@ export async function familyInvite(env: Env) {
 }
 
 /** French command menu + description for the family bot (POST /api/admin/telegram/setup). */
+/** Bot menu + description in each supported language (Telegram shows the one matching the app's language). */
+function botTexts(lang: string, name: string) {
+  const T: Record<string, [string[], string, string]> = {
+    fr: [[`Appel vidéo avec ${name}`, "Ajouter un rappel : /remind 08:00 texte", "Voir les rappels", "Supprimer un rappel : /forget <numéro>", "Signaler un problème : /bug texte", "Recevoir les signalements techniques", "Choisir votre langue"],
+      `Le Portal de ${name}. Envoyez des photos et des messages : ils s'affichent chez lui. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
+      `Photos, messages et alertes du Portal de ${name}`],
+    en: [[`Video call with ${name}`, "Add a reminder: /remind 08:00 text", "List reminders", "Delete a reminder: /forget <number>", "Report a problem: /bug text", "Receive technical problem reports", "Choose your language"],
+      `${name}'s Portal. Send photos and messages: they show up at his home. Get his alerts (missed medicine, feeling unwell…). To join: scan the QR code shown on the Portal.`,
+      `Photos, messages and alerts from ${name}'s Portal`],
+    es: [[`Videollamada con ${name}`, "Añadir un recordatorio: /remind 08:00 texto", "Ver los recordatorios", "Borrar un recordatorio: /forget <número>", "Informar de un problema: /bug texto", "Recibir los informes técnicos", "Elegir su idioma"],
+      `El Portal de ${name}. Envíe fotos y mensajes: aparecen en su casa. Reciba sus alertas (medicina olvidada, malestar…). Para unirse: escanee el código QR del Portal.`,
+      `Fotos, mensajes y alertas del Portal de ${name}`],
+    de: [[`Videoanruf mit ${name}`, "Erinnerung hinzufügen: /remind 08:00 Text", "Erinnerungen anzeigen", "Erinnerung löschen: /forget <Nummer>", "Problem melden: /bug Text", "Technische Problemberichte erhalten", "Ihre Sprache wählen"],
+      `Das Portal von ${name}. Senden Sie Fotos und Nachrichten: Sie erscheinen bei ihm zu Hause. Erhalten Sie seine Warnungen (vergessene Medizin, Unwohlsein…). Beitreten: QR-Code auf dem Portal scannen.`,
+      `Fotos, Nachrichten und Warnungen vom Portal von ${name}`],
+    it: [[`Videochiamata con ${name}`, "Aggiungi un promemoria: /remind 08:00 testo", "Vedi i promemoria", "Elimina un promemoria: /forget <numero>", "Segnala un problema: /bug testo", "Ricevi le segnalazioni tecniche", "Scegli la tua lingua"],
+      `Il Portal di ${name}. Invia foto e messaggi: appaiono a casa sua. Ricevi i suoi avvisi (medicina dimenticata, malessere…). Per unirti: scansiona il codice QR sul Portal.`,
+      `Foto, messaggi e avvisi dal Portal di ${name}`],
+    pt: [[`Videochamada com ${name}`, "Adicionar um lembrete: /remind 08:00 texto", "Ver os lembretes", "Apagar um lembrete: /forget <número>", "Reportar um problema: /bug texto", "Receber os relatórios técnicos", "Escolher o seu idioma"],
+      `O Portal de ${name}. Envie fotos e mensagens: aparecem em casa dele. Receba os alertas (remédio esquecido, mal-estar…). Para entrar: leia o código QR mostrado no Portal.`,
+      `Fotos, mensagens e alertas do Portal de ${name}`],
+    nl: [[`Videogesprek met ${name}`, "Herinnering toevoegen: /remind 08:00 tekst", "Herinneringen bekijken", "Herinnering verwijderen: /forget <nummer>", "Probleem melden: /bug tekst", "Technische meldingen ontvangen", "Uw taal kiezen"],
+      `De Portal van ${name}. Stuur foto's en berichten: ze verschijnen bij hem thuis. Ontvang zijn meldingen (vergeten medicijn, onwel…). Meedoen: scan de QR-code op de Portal.`,
+      `Foto's, berichten en meldingen van de Portal van ${name}`],
+    ar: [[`مكالمة فيديو مع ${name}`, "إضافة تذكير: /remind 08:00 نص", "عرض التذكيرات", "حذف تذكير: /forget <رقم>", "الإبلاغ عن مشكلة: /bug نص", "تلقي التقارير التقنية", "اختيار لغتك"],
+      `بوابة ${name}. أرسل الصور والرسائل: تظهر في منزله. تلقَّ تنبيهاته (دواء منسي، توعك…). للانضمام: امسح رمز QR الظاهر على البوابة.`,
+      `صور ورسائل وتنبيهات من بوابة ${name}`],
+  };
+  const [d, description, short] = T[lang] ?? T.fr;
+  const names = ["call", "remind", "reminders", "forget", "bug", "support", "langue"];
+  return { commands: names.map((command, i) => ({ command, description: d[i] })), description, short };
+}
+
+/** The menu of one chat follows the language chosen with /langue (otherwise the app's language). */
+async function setChatMenu(env: Env, chatId: string, lang: string | null) {
+  const scope = { type: "chat", chat_id: Number(chatId) };
+  if (!lang) await api(env, "deleteMyCommands", { scope });
+  else await api(env, "setMyCommands", { scope, commands: botTexts(lang, settings(env).grandpaName).commands });
+}
+
 export async function setupBot(env: Env) {
   const name = settings(env).grandpaName;
-  const out = await Promise.all([
-    api(env, "setMyCommands", {
-      commands: [
-        { command: "call", description: `Appel vidéo avec ${name}` },
-        { command: "remind", description: "Ajouter un rappel : /remind 08:00 texte" },
-        { command: "reminders", description: "Voir les rappels" },
-        { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
-        { command: "bug", description: "Signaler un problème : /bug texte" },
-        { command: "support", description: "Recevoir les signalements techniques" },
-        { command: "langue", description: "Choisir la langue du bot pour vous" },
-      ],
-      language_code: "fr",
-    }),
-    api(env, "setMyCommands", {
-      commands: [
-        { command: "call", description: `Appel vidéo avec ${name}` },
-        { command: "remind", description: "Ajouter un rappel : /remind 08:00 texte" },
-        { command: "reminders", description: "Voir les rappels" },
-        { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
-        { command: "bug", description: "Signaler un problème : /bug texte" },
-        { command: "support", description: "Recevoir les signalements techniques" },
-        { command: "langue", description: "Choisir la langue du bot pour vous" },
-      ],
-    }),
-    api(env, "setMyDescription", {
-      description: `Le Portal de ${name}. Envoyez des photos et des messages : ils s'affichent chez lui. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
-    }),
-    api(env, "setMyShortDescription", { short_description: `Photos, messages et alertes du Portal de ${name}` }),
-    ...(env.PUBLIC_URL && env.TELEGRAM_WEBHOOK_SECRET
-      ? [
-          api(env, "setWebhook", {
-            url: `${env.PUBLIC_URL}/telegram/${env.TELEGRAM_WEBHOOK_SECRET}`,
-            secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-            allowed_updates: ["message"],
-          }),
-        ]
-      : []),
-  ]);
+  const calls: Promise<Response>[] = [];
+  for (const lang of Object.keys(LANG_CHOICES)) {
+    const t = botTexts(lang, name);
+    calls.push(api(env, "setMyCommands", { commands: t.commands, language_code: lang }));
+    calls.push(api(env, "setMyDescription", { description: t.description, language_code: lang }));
+    calls.push(api(env, "setMyShortDescription", { short_description: t.short, language_code: lang }));
+  }
+  // Default (any other app language): French, the family's language.
+  const fr = botTexts("fr", name);
+  calls.push(api(env, "setMyCommands", { commands: fr.commands }));
+  calls.push(api(env, "setMyDescription", { description: fr.description }));
+  calls.push(api(env, "setMyShortDescription", { short_description: fr.short }));
+  if (env.PUBLIC_URL && env.TELEGRAM_WEBHOOK_SECRET)
+    calls.push(
+      api(env, "setWebhook", {
+        url: `${env.PUBLIC_URL}/telegram/${env.TELEGRAM_WEBHOOK_SECRET}`,
+        secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+        allowed_updates: ["message"],
+      }),
+    );
+  const out = await Promise.all(calls);
   return out.map((r) => r.status);
 }
 
@@ -203,7 +226,10 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
         .run();
       // Their Telegram is in another language we support: use it for them from the start.
       const tl = (msg.from?.language_code ?? "").slice(0, 2).toLowerCase();
-      if (tl && tl !== "fr" && LANG_CHOICES[tl] && !(await chatLang(env, chatId))) await setChatLang(env, chatId, tl);
+      if (tl && tl !== "fr" && LANG_CHOICES[tl] && !(await chatLang(env, chatId))) {
+        await setChatLang(env, chatId, tl);
+        await setChatMenu(env, chatId, tl);
+      }
     }
     return reply(
       `Bienvenue ${contact?.name ?? name} ! Vous faites partie de la famille de ${s.grandpaName}.\n` +
@@ -286,6 +312,7 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
       );
     }
     await setChatLang(env, chatId, arg === "fr" ? null : arg);
+    await setChatMenu(env, chatId, arg);
     return reply(`✅ Les messages du bot vous arriveront en ${LANG_CHOICES[arg]}. Vos messages au Portal sont traduits en français pour ${s.grandpaName}.`);
   }
   if (text.startsWith("/bug")) {
