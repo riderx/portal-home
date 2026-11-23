@@ -1,0 +1,160 @@
+# Auto-deploy on push to main. Each job runs only when its part of the repo changed.
+#   backend/      → typecheck + deploy the hub Worker (openportal.store)
+#   app/ (web)    → typecheck + build + Capgo live update to the "production" channel (Portals update themselves)
+#   app/android/  → build the signed APK as an artifact (native installs stay a deliberate step via the updater)
+#   bridge/       → tests
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CAPGO_TOKEN, ANDROID_KEYSTORE_B64 (debug keystore, base64).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      web: ${{ steps.filter.outputs.web }}
+      android: ${{ steps.filter.outputs.android }}
+      bridge: ${{ steps.filter.outputs.bridge }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+            web:
+              - 'app/src/**'
+              - 'app/index.html'
+              - 'app/public/**'
+              - 'app/package.json'
+              - 'app/pnpm-lock.yaml'
+              - 'app/vite.config.ts'
+              - 'app/capacitor.config.ts'
+            android:
+              - 'app/android/**'
+            bridge:
+              - 'bridge/**'
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Deploy hub
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Smoke test
+        run: |
+          sleep 5
+          curl -fsS -o /dev/null https://openportal.store/
+          curl -fsS https://openportal.store/api/ice | grep -q iceServers
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Bundle version
+        id: ver
+        # 1.1.<run number>: always newer than the hand-published 1.0.x bundles, unique per run.
+        run: echo "version=1.1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Publish Capgo live update
+        if: env.CAPGO_TOKEN != ''
+        env:
+          CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+        run: >
+          npx @capgo/cli@latest bundle upload app.portalhome
+          --apikey "$CAPGO_TOKEN"
+          --channel production
+          --bundle "${{ steps.ver.outputs.version }}"
+          --delta
+          --comment "auto ${{ github.sha }}"
+      - name: Capgo key missing
+        if: env.CAPGO_TOKEN == ''
+        env:
+          CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+        run: echo "::warning::CAPGO_TOKEN secret not set — built but NOT published to Capgo"
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Signing key (same key as the installed app, or updates are refused)
+        run: |
+          mkdir -p ~/.android
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > ~/.android/debug.keystore
+      - name: Speech engine (sherpa-onnx AAR, not stored in git)
+        run: curl -fsSL -o app/android/app/libs/sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+      - working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          npx cap sync android
+          cd android && ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-home-apk-${{ github.run_number }}
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+
+  bridge:
+    needs: changes
+    if: needs.changes.outputs.bridge == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run pytest -q
