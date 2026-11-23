@@ -448,6 +448,9 @@ img {
   font-weight: 400;
   margin-top: 0.1em;
 }
+.clock-agenda { display: flex; flex-direction: column; gap: 0.2em; margin-top: 0.4em; font-size: var(--fs-body); color: var(--text); }
+.clock-agenda span { display: flex; align-items: center; gap: 0.4em; }
+.agenda-icon { width: 1.1em; height: 1.1em; flex: none; }
 .clock-weather {
   display: flex;
   align-items: center;

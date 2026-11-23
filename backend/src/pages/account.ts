@@ -172,6 +172,18 @@ export function accountPage(): string {
     <div class="msg" id="inviteMsg" aria-live="polite"></div>
   </section>
 
+  <section class="card" aria-labelledby="hConn">
+    <h2 id="hConn">Connexions</h2>
+    <p class="hint" style="margin:0 0 8px">Connectez un compte Google pour que le Portal connaisse les <b>contacts</b> (numéros, anniversaires, photos) et les <b>rendez-vous de l'agenda</b>. Lecture seule : rien n'est modifié dans le compte.</p>
+    <div id="gState" class="txt">Chargement…</div>
+    <div class="row stack">
+      <button type="button" id="gConnect" hidden>Connecter un compte Google</button>
+      <button type="button" class="secondary" id="gSync" hidden>Mettre à jour maintenant</button>
+      <button type="button" class="danger" id="gOff" hidden>Déconnecter Google</button>
+    </div>
+    <div class="msg" id="gMsg" aria-live="polite"></div>
+  </section>
+
   <section class="card" aria-labelledby="hAlerts">
     <h2 id="hAlerts">Alertes récentes</h2>
     <ul class="list" id="alerts"><li class="empty">Chargement…</li></ul>
@@ -282,7 +294,7 @@ export function accountPage(): string {
   var statusTimer = null;
   function stopTimers() { if (statusTimer) clearInterval(statusTimer); statusTimer = null; }
   function loadAll() {
-    loadStatus(); loadSettings(); loadInvite(); loadAlerts(); loadMemory();
+    loadStatus(); loadSettings(); loadInvite(); loadAlerts(); loadMemory(); loadGoogle();
     stopTimers(); statusTimer = setInterval(loadStatus, 30000);
   }
 
@@ -441,6 +453,42 @@ export function accountPage(): string {
       });
     } catch (e) { if (handleAuth(e)) return; ul.textContent = ""; ul.appendChild(el("li", { class: "empty" }, "Alertes indisponibles : " + errText(e))); }
   }
+
+  /* ---------- connexions: Google ---------- */
+  async function loadGoogle() {
+    var st = $("gState");
+    try {
+      var g = await api("/api/admin/google");
+      $("gConnect").hidden = g.connected || !g.configured;
+      $("gSync").hidden = $("gOff").hidden = !g.connected;
+      if (!g.configured) { st.textContent = "Bientôt disponible."; return; }
+      if (!g.connected) { st.textContent = "Aucun compte Google connecté."; return; }
+      st.textContent = "Connecté : " + (g.email || "compte Google") + " — " + g.contacts + " contacts, " + g.events + " rendez-vous à venir" +
+        (g.lastSync ? " (mis à jour " + fmtDate(g.lastSync) + ")" : "") + ".";
+      if (g.error) say("gMsg", g.error, "err");
+    } catch (e) { if (!handleAuth(e)) st.textContent = "Indisponible : " + errText(e); }
+  }
+  $("gConnect").onclick = async function () {
+    try { var d = await api("/api/admin/google/start", { method: "POST", body: "{}" }); location.href = d.url; }
+    catch (e) { if (!handleAuth(e)) say("gMsg", "Échec : " + errText(e), "err"); }
+  };
+  $("gSync").onclick = async function () {
+    $("gSync").disabled = true; say("gMsg", "Mise à jour…");
+    try { await api("/api/admin/google/sync", { method: "POST", body: "{}" }); say("gMsg", "À jour ✓", "ok"); loadGoogle(); }
+    catch (e) { if (!handleAuth(e)) say("gMsg", "Échec : " + errText(e), "err"); }
+    $("gSync").disabled = false;
+  };
+  $("gOff").onclick = async function () {
+    if (!confirm("Déconnecter le compte Google ? Le Portal oubliera ses contacts et son agenda.")) return;
+    try { await api("/api/admin/google", { method: "DELETE" }); say("gMsg", "Déconnecté ✓", "ok"); loadGoogle(); }
+    catch (e) { if (!handleAuth(e)) say("gMsg", "Échec : " + errText(e), "err"); }
+  };
+  (function () {
+    var q = new URLSearchParams(location.search).get("google");
+    if (!q) return;
+    history.replaceState(null, "", location.pathname);
+    setTimeout(function () { say("gMsg", q === "ok" ? "Compte Google connecté ✓" : q === "cancelled" ? "Connexion Google annulée." : "La connexion Google a échoué, réessayez.", q === "ok" ? "ok" : "err"); }, 300);
+  })();
 
   /* ---------- memory ---------- */
   async function loadMemory() {

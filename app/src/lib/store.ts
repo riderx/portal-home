@@ -72,6 +72,8 @@ export interface AppState {
   minNativeVersion: number;
   apk: DeviceState["apk"];
   invite: DeviceState["invite"];
+  agenda: NonNullable<DeviceState["agenda"]>;
+  birthdays: NonNullable<DeviceState["birthdays"]>;
   screen: Screen;
   photosSender: string | null;
   dockVisible: boolean;
@@ -141,6 +143,8 @@ let state: AppState = {
   minNativeVersion: 1,
   apk: null,
   invite: null,
+  agenda: [],
+  birthdays: [],
   screen: "home",
   photosSender: null,
   dockVisible: false,

@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
+import { googleConnect, googleDisconnect, googleForDevice, googleStartUrl, googleStateHome, googleStatus, googleSync } from "./gaccount";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
 import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
 import { callPage } from "./pages/call";
@@ -55,6 +56,8 @@ async function deviceState(env: Env, origin: string) {
     feedVersion: Number(fv?.value ?? 0),
     // For the "join the family" QR code on the Portal (device is trusted: it holds the device token).
     invite: await familyInvite(env),
+    // Google account connected from the dashboard: appointments and birthdays of the coming week.
+    ...(await googleForDevice(env).catch(() => ({ agenda: [], birthdays: [] }))),
   };
 }
 
@@ -99,6 +102,21 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
 
   if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
   if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) return html(callPage(p[1]));
+
+  // ---- Google account (dashboard → Connexions): OAuth callback ----
+  if (m === "GET" && path === "/oauth/google/callback") {
+    const done = (q: string) => Response.redirect(`${origin}/compte?google=${q}`, 302);
+    if (url.searchParams.get("error")) return done("cancelled");
+    try {
+      const h = await envForHomeId(env, await googleStateHome(env, url.searchParams.get("state")));
+      if (!h) throw new HttpError(404, "home not found");
+      await googleConnect(h, origin, url.searchParams.get("code") ?? "");
+      return done("ok");
+    } catch (e) {
+      console.error("google connect", e);
+      return done("error");
+    }
+  }
 
   // ---- live voice: WebSocket to Gemini through the hub, with a short-lived signed ticket (browsers can't set headers) ----
   if (m === "GET" && (p = path.match(/^\/live-ws\/(\d+)$/))) {
@@ -192,6 +210,16 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
       return json({ ok: true });
     }
     if (m === "POST" && path === "/api/admin/agent") return adminQueue(req, env);
+    if (m === "GET" && path === "/api/admin/google") return json(await googleStatus(env));
+    if (m === "POST" && path === "/api/admin/google/start") return json({ url: await googleStartUrl(env, origin) });
+    if (m === "POST" && path === "/api/admin/google/sync") {
+      await googleSync(env, origin);
+      return json(await googleStatus(env));
+    }
+    if (m === "DELETE" && path === "/api/admin/google") {
+      await googleDisconnect(env);
+      return json({ ok: true });
+    }
     if (m === "GET" && path === "/api/admin/live-ws") return liveProxy(env);
     if (m === "GET" && (p = path.match(/^\/api\/admin\/agent\/([\w-]+)$/))) return adminCommand(env, p[1]);
     if (m === "PUT" && (p = path.match(/^\/api\/admin\/files\/([\w.-]+)$/))) {
@@ -349,6 +377,7 @@ export default {
         await refreshSettings(h);
         await pruneOnceReminders(h, new Date().toLocaleDateString("en-CA", { timeZone: settings(h).timezone }));
         await h.DB.prepare("DELETE FROM events WHERE created_at < ?1").bind(Date.now() - 86_400_000).run();
+        await googleSync(h, h.PUBLIC_URL || "");
       } catch (e) {
         console.error("housekeeping", id, e);
       }

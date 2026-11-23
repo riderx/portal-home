@@ -96,6 +96,14 @@ function mockState(): DeviceState {
     contacts,
     reminders,
     events: [],
+    ...(scene === "agenda"
+      ? {
+          agenda: [
+            { title: L("Médecin — Dr Martin", "Doctor"), start: new Date(now() + 2 * 3600_000).toISOString(), end: new Date(now() + 3 * 3600_000).toISOString(), allDay: false, location: null, calendar: "Papy" },
+          ],
+          birthdays: [{ name: "Lucie", inDays: 0, age: 8 }],
+        }
+      : {}),
     feedVersion: 1,
     minNativeVersion: 1,
     apk: null,

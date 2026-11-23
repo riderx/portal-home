@@ -20,6 +20,7 @@ export type IconName =
   | "wifiOff"
   | "speaker"
   | "sun"
+  | "calendar"
   | "arrowUp"
   | "minus"
   | "plus"
@@ -118,6 +119,12 @@ const P: Record<IconName, ReactElement> = {
     </>
   ),
   arrowUp: <path d="M12 20V4M5 11l7-7 7 7" />,
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
   minus: <path d="M5 12h14" />,
   plus: <path d="M12 5v14M5 12h14" />,
   wifi: <path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.6a5 5 0 0 1 6.8 0M12 19.2h.01" />,

@@ -7,6 +7,7 @@ import { familyMessages, markMessagesRead, recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { bumpFeedVersion, HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
+import { googleContext } from "./gaccount";
 import { createApp, deleteApp, findApp, listApps, summary, toCard, updateApp, type MiniKind } from "./miniapps";
 
 type Action =
@@ -361,7 +362,8 @@ async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
     `Things you remember (id: fact):\n${mem.map((m) => `${m.id}: ${m.text}`).join("\n") || "nothing yet"}\n` +
     `Family contacts (callable): ${contacts.map((x) => `${x.name}${x.relation ? ` (${x.relation})` : ""}`).join(", ") || "none yet"}.\n` +
     `Reminders: ${reminders.map((r) => `${r.time} ${r.days}: ${r.text}`).join("; ") || "none"}.\n` +
-    `Recent photos/notes from family:\n${photos.join("\n") || "none"}`
+    `Recent photos/notes from family:\n${photos.join("\n") || "none"}` +
+    (await googleContext(env).catch(() => ""))
   );
 }
 

@@ -130,7 +130,7 @@ export async function encryptSecret(env: Env, plain: string) {
   return `${b64url(iv)}.${b64url(ct)}`;
 }
 
-async function decryptSecret(env: Env, stored: string) {
+export async function decryptSecret(env: Env, stored: string) {
   const [iv, ct] = stored.split(".").map((p) => Uint8Array.from(atob(p.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, await aesKey(env), ct));
 }

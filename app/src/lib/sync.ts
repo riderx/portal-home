@@ -73,6 +73,8 @@ function applyState(st: DeviceState, fromCache = false) {
     reminders: st.reminders || [],
     minNativeVersion: st.minNativeVersion || 1,
     invite: st.invite || null,
+    agenda: st.agenda || [],
+    birthdays: st.birthdays || [],
     apk: st.apk || null,
     ...(fromCache ? {} : { online: true, lastStateAt: Date.now() }),
   });

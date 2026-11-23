@@ -69,6 +69,48 @@ export function Clock({ onAdmin, compact }: { onAdmin?: () => void; compact?: bo
           </span>
         </div>
       )}
+      <AgendaLine />
+    </div>
+  );
+}
+
+/** Next appointment (today or tomorrow) and today's birthdays, from the Google account. */
+function AgendaLine() {
+  const agenda = useStore((s) => s.agenda);
+  const birthdays = useStore((s) => s.birthdays);
+  const now = useStore((s) => s.now);
+  const tz = useStore((s) => s.settings.timezone);
+  const fr = locale().startsWith("fr");
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: tz });
+  const today = day(new Date(now));
+  const tomorrow = day(new Date(now + 86_400_000));
+  const next = agenda.find((e) => {
+    const d = e.allDay ? e.start : day(new Date(e.start));
+    if (d !== today && d !== tomorrow) return false;
+    return e.allDay ? true : new Date(e.end || e.start).getTime() > now;
+  });
+  const bday = birthdays.filter((b) => b.inDays === 0);
+  if (!next && !bday.length) return null;
+  let when = "";
+  if (next) {
+    const d = next.allDay ? next.start : day(new Date(next.start));
+    const isToday = d === today;
+    const time = next.allDay ? "" : new Date(next.start).toLocaleTimeString(locale(), { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+    when = isToday ? (time || (fr ? "Aujourd’hui" : "Today")) : `${fr ? "Demain" : "Tomorrow"}${time ? ` ${time}` : ""}`;
+  }
+  return (
+    <div className="clock-agenda">
+      {next && (
+        <span>
+          <Icon name="calendar" className="agenda-icon" /> {when} · {next.title}
+        </span>
+      )}
+      {bday.map((b) => (
+        <span key={b.name}>
+          🎂 {fr ? `Anniversaire de ${b.name}` : `${b.name}’s birthday`}
+          {b.age ? ` (${b.age} ${fr ? "ans" : ""})` : ""}
+        </span>
+      ))}
     </div>
   );
 }

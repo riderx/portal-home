@@ -71,6 +71,19 @@ export interface DeviceState {
   apk: { versionCode: number; url: string } | null;
   /** Join-the-family link for the QR code (t.me/<bot>?start=<code>). */
   invite?: { bot: string; code: string; url: string } | null;
+  /** Google Calendar (connected from the dashboard): the coming week. */
+  agenda?: AgendaEvent[];
+  /** Google contacts' birthdays in the coming week. */
+  birthdays?: { name: string; inDays: number; age: number | null }[];
+}
+
+export interface AgendaEvent {
+  title: string;
+  start: string; // ISO date-time, or YYYY-MM-DD when allDay
+  end: string;
+  allDay: boolean;
+  location: string | null;
+  calendar: string;
 }
 
 export interface FeedItem {
