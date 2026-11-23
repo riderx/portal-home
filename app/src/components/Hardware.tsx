@@ -4,13 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { closeAssistant, openSystemSettings } from "../lib/assistant";
 import { openQuick, showVolume } from "../lib/hardware";
 import { PortalNative, safeNative } from "../lib/native";
-import { getState, go, setState, useStore } from "../lib/store";
+import { go, setState, useStore } from "../lib/store";
 import { Icon } from "./Icon";
 
-/** Where the switch is along the top edge of the frame, in % from the left (settings.privacySwitchX). */
-function switchX() {
-  const x = Number((getState().settings as { privacySwitchX?: number }).privacySwitchX);
-  return Number.isFinite(x) && x > 0 && x < 100 ? x : 85;
+/**
+ * Where the switch is: landscape → top edge, at the left, slide right to turn back on; portrait (the Portal
+ * turned) → right edge, near the top, slide down.
+ */
+function usePortrait() {
+  const [p, setP] = useState(() => window.innerHeight > window.innerWidth);
+  useEffect(() => {
+    const on = () => setP(window.innerHeight > window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return p;
 }
 
 export function VolumeHud() {
@@ -29,36 +37,52 @@ export function VolumeHud() {
 
 export function PrivacyHint() {
   const hint = useStore((s) => s.hw.hint);
+  const portrait = usePortrait();
   if (!hint) return null;
+  const side = portrait ? "is-port" : "is-land";
+  if (hint.reason === "on") {
+    const what = hint.what === "both" ? "Caméra et micro rallumés" : hint.what === "mic" ? "Micro rallumé" : "Caméra rallumée";
+    return (
+      <div className={`hw-hint is-on ${side}`} role="status" aria-live="polite">
+        <div className="hw-hint-card">
+          <p className="hw-hint-title">
+            <Icon name={hint.what === "camera" ? "camera" : "mic"} /> {what}
+          </p>
+        </div>
+      </div>
+    );
+  }
   const what = hint.what === "both" ? "La caméra et le micro sont coupés" : hint.what === "mic" ? "Le micro est coupé" : "La caméra est coupée";
   const why =
     hint.reason === "call" ? "Pour l'appel, " : hint.reason === "voice" ? "Pour me parler, " : hint.reason === "switched" ? "" : "Pour l'utiliser, ";
-  const x = switchX();
+  const again = hint.what === "both" ? "Pour les rallumer, " : hint.what === "mic" ? "Pour le rallumer, " : "Pour la rallumer, ";
+  const how = portrait ? "poussez le bouton en haut à droite du cadre vers le bas." : "poussez le bouton en haut à gauche du cadre vers la droite.";
   return (
-    <div className="hw-hint" onClick={() => setState((s) => ({ hw: { ...s.hw, hint: null } }))}>
-      <div className="hw-arrow" style={{ left: `${x}%` }}>
+    <div className={`hw-hint ${side}`} onClick={() => setState((s) => ({ hw: { ...s.hw, hint: null } }))}>
+      <div className="hw-arrow">
         <Icon name="arrowUp" />
       </div>
-      <div className="hw-hint-card" style={{ left: `clamp(16px, calc(${x}% - 260px), calc(100% - 536px))` }}>
+      <div className="hw-hint-card">
         <p className="hw-hint-title">
           <Icon name={hint.what === "camera" ? "cameraOff" : "micOff"} /> {what}
         </p>
         <p className="hw-hint-sub">
-          {why}
-          {hint.reason === "switched" ? "Pour les rallumer, " : ""}poussez le bouton en haut du cadre vers la droite.
+          {hint.reason === "switched" ? again : why}
+          {how}
         </p>
       </div>
     </div>
   );
 }
 
-/** Small permanent reminder while the switch has something off. */
+/** Small permanent reminder next to the switch while it has something off. */
 export function PrivacyBadge() {
   const { camOff, micOff } = useStore((s) => s.hw);
   const hint = useStore((s) => s.hw.hint);
-  if ((!camOff && !micOff) || hint) return null;
+  const portrait = usePortrait();
+  if ((!camOff && !micOff) || (hint && hint.reason !== "on")) return null;
   return (
-    <div className="hw-badge" style={{ left: `${switchX()}%` }} aria-label="Caméra ou micro coupés">
+    <div className={`hw-badge ${portrait ? "is-port" : "is-land"}`} aria-label="Caméra ou micro coupés">
       {micOff && <Icon name="micOff" />}
       {camOff && <Icon name="cameraOff" />}
     </div>

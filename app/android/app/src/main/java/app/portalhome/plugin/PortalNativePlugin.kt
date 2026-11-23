@@ -60,6 +60,43 @@ class PortalNativePlugin : Plugin() {
             )
             lastPrivacy = extrasJson(sticky)
         }
+        watchShutter()
+    }
+
+    // The middle position of the switch only closes the camera shutter. Its broadcast
+    // (SHUTTER_STATE_CHANGED) needs a Meta signature permission, but Meta logs every change and this app may
+    // read the log: follow it and add "shutter" (1 = camera covered) to the privacy extras.
+    @Volatile private var shutter: Int? = null
+    private val shutterRe = Regex("(?:shutter_state=|shutterState = |shutter state is )(\\d)")
+    private fun watchShutter() {
+        io.execute {
+            runCatching {
+                val p = ProcessBuilder("logcat", "-d", "-v", "brief", "-s", "PlatformStateService:D", "StatusViewPrivacyController:D", "ShutterStateObserver:V")
+                    .redirectErrorStream(true).start()
+                p.inputStream.bufferedReader().forEachLine { l -> shutterRe.find(l)?.let { shutter = it.groupValues[1].toInt() } }
+                if (shutter != null) setShutter(shutter!!, false)
+            }
+            while (true) {
+                runCatching {
+                    val p = ProcessBuilder("logcat", "-T", "1", "-v", "brief", "-s", "StatusViewPrivacyController:D", "ShutterStateObserver:V")
+                        .redirectErrorStream(true).start()
+                    p.inputStream.bufferedReader().forEachLine { l -> shutterRe.find(l)?.let { setShutter(it.groupValues[1].toInt(), true) } }
+                }
+                Thread.sleep(5000)
+            }
+        }
+    }
+    private fun setShutter(v: Int, emit: Boolean) {
+        val changed = v != (lastPrivacy.optJSONObject("extras")?.optInt("shutter", -1) ?: -1)
+        shutter = v
+        lastPrivacy = withShutter(lastPrivacy)
+        if (emit && changed) Events.emit("privacy", lastPrivacy)
+    }
+    private fun withShutter(o: JSObject): JSObject {
+        val s = shutter ?: return o
+        val ex = o.optJSONObject("extras") ?: org.json.JSONObject()
+        ex.put("shutter", s)
+        return o.put("available", true).put("extras", ex)
     }
 
     override fun handleOnDestroy() {
@@ -72,7 +109,7 @@ class PortalNativePlugin : Plugin() {
     @Volatile private var lastPrivacy: JSObject = JSObject()
     private val privacyReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            lastPrivacy = extrasJson(i)
+            lastPrivacy = withShutter(extrasJson(i))
             Events.emit("privacy", lastPrivacy)
         }
     }

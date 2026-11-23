@@ -387,6 +387,12 @@ function applyScene() {
     case "privacy":
       setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: true, camOff: true, hint: { what: "both", reason: "call", at: now() } } }));
       break;
+    case "privacy-badge":
+      setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: true, camOff: true, hint: null } }));
+      break;
+    case "privacy-on":
+      setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: false, camOff: true, hint: { what: "mic", reason: "on", at: now() } } }));
+      break;
     case "incoming":
       void ringIncoming({ callId: "c9", contact: contacts[0], video: true, source: "bridge" });
       break;

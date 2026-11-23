@@ -1,6 +1,6 @@
 // Hardware controls the Meta Portal had, rebuilt for Portal Home:
 // - volume keys → our volume bar on screen (native moves every sound stream together),
-// - camera/mic privacy switch (top of the frame) → status on screen, and a warning with an arrow to the
+// - camera/mic privacy switch (top-left of the frame in landscape) → status on screen, and a warning with an arrow to the
 //   switch when a call or the voice needs what is switched off,
 // - Quick Controls: swipe up from the bottom edge (volume, brightness, Wi-Fi, settings, home).
 import { logger } from "./logger";
@@ -10,38 +10,31 @@ import { getState, setState, type HwState } from "./store";
 const patch = (p: Partial<HwState>) => setState((s) => ({ hw: { ...s.hw, ...p } }));
 
 /**
- * The firmware's PRIVACY_CHANGE extras are not documented: read the common shapes, keep the raw extras in
- * the logs so the mapping can be checked on the real device.
+ * The Portal switch, as read on a Portal Mini:
+ * - PRIVACY_CHANGE "…privacystate": "0" = off, "1" = privacy on (camera AND mic off, red LED), "2" = in between
+ *   (transition, ignored);
+ * - "shutter" (added by the native side from Meta's log): 1 = camera lens covered (middle position, and also
+ *   during full privacy).
  */
+let privacyMode = 0;
 export function readPrivacy(ex: Record<string, unknown>): { cam: boolean; mic: boolean } | null {
-  let cam: boolean | null = null;
-  let mic: boolean | null = null;
-  const truthy = (v: unknown) => v === true || v === 1 || /^(true|1|on|enabled?|yes|active)$/i.test(String(v));
+  let known = false;
   for (const [k, v] of Object.entries(ex)) {
-    const key = k.toLowerCase();
-    const offWord = /(mute|off|privacy|private|disabled?|block|cover|shutter)/.test(key);
-    const val = offWord ? truthy(v) : !truthy(v); // "mic_muted: true" vs "mic_enabled: false"
-    if (/(mic|audio)/.test(key)) mic = val;
-    else if (/(cam|video|shutter)/.test(key)) cam = val;
-    else if (/(privacy|state|mode|status)/.test(key)) {
-      // One value for both: 0 = everything on; 1 = camera off; 2+ / "full" = camera and mic off.
+    if (/privacystate|privacy_mode/i.test(k)) {
       const n = Number(v);
-      if (!Number.isNaN(n) && typeof v !== "boolean") {
-        cam = n >= 1;
-        mic = n >= 2;
-      } else if (typeof v === "boolean") {
-        cam = mic = v;
-      } else {
-        const t = String(v).toLowerCase();
-        cam = /(cam|video|full|all|both|on|private)/.test(t) && !/^(off|none|public)$/.test(t);
-        mic = /(mic|audio|full|all|both)/.test(t);
-      }
+      if (n === 0 || n === 1) privacyMode = n;
+      known = true;
     }
   }
-  if (cam == null && mic == null) return null;
-  return { cam: !!cam, mic: !!mic };
+  const shutter = Number(ex.shutter) === 1;
+  if (!known && ex.shutter == null) return null;
+  return { cam: privacyMode === 1 || shutter, mic: privacyMode === 1 };
 }
 
+// Moving the slider all the way passes the middle (camera only) first: wait until it settles before saying
+// anything, then compare with what it was before the move.
+let settleTimer: number | null = null;
+let before: { cam: boolean; mic: boolean } | null = null;
 function applyPrivacy(e: { available?: boolean; extras?: Record<string, unknown> } | null, source: string) {
   if (!e || !e.available) return;
   const ex = e.extras || {};
@@ -50,10 +43,23 @@ function applyPrivacy(e: { available?: boolean; extras?: Record<string, unknown>
   if (!r) return;
   const prev = getState().hw;
   patch({ camOff: r.cam, micOff: r.mic, privacyKnown: true });
-  // Switched back on: the warning goes away. Switched off: say it on screen for a few seconds.
-  if (!r.cam && !r.mic) patch({ hint: null });
-  else if (source === "change" && (r.cam !== prev.camOff || r.mic !== prev.micOff))
-    showHint(r.mic && r.cam ? "both" : r.mic ? "mic" : "camera", "switched");
+  if (source !== "change") return;
+  if (!before) before = { cam: prev.camOff, mic: prev.micOff };
+  if (settleTimer != null) clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    settleTimer = null;
+    const was = before!;
+    before = null;
+    const now = getState().hw;
+    if (now.camOff === was.cam && now.micOff === was.mic) return;
+    if (!now.camOff && !now.micOff) patch({ hint: null });
+    // Something switched off: warning with the arrow. Only switched back on: a short "rallumé" note.
+    if ((now.camOff && !was.cam) || (now.micOff && !was.mic))
+      return showHint(now.micOff && now.camOff ? "both" : now.micOff ? "mic" : "camera", "switched");
+    const camOn = was.cam && !now.camOff;
+    const micOn = was.mic && !now.micOff;
+    showHint(camOn && micOn ? "both" : micOn ? "mic" : "camera", "on", 4000);
+  }, 1300);
 }
 
 let hintTimer: number | null = null;
