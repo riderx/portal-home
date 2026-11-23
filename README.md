@@ -100,7 +100,7 @@ adb uninstall app.portalhome.updater
 - No ads, no tracking.
 
 ### Good to know
-- Meta can still push system updates to the Portal. Portal Home warns you on Telegram if that happens; so far they haven't broken anything.
+- Meta can still push system updates to the Portal. Portal Home warns you on Telegram if that happens. To block them, the Portal can use a Cloudflare Zero Trust filtered DNS (Android "Private DNS"). Use the **Zero Trust DNS** GitHub workflow with `setup`, `domains` (what the Portal looked up) or `block`. If that DNS ever cuts the Portal off for 10 minutes, the updater app puts the normal DNS back by itself.
 - Never change the Portal's "display size" / density: it can make it boot-loop.
 
 ---
