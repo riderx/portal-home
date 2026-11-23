@@ -1,4 +1,5 @@
 // Open-Meteo (no API key). Refreshed every 30 min, cached for offline use.
+import { hub } from "./api";
 import { loadJSON, saveJSON } from "./cache";
 import { t } from "./i18n";
 import { logger } from "./logger";
@@ -44,13 +45,18 @@ export async function refreshWeather(force = false) {
   const cur = getState().weather;
   if (!force && cur && key === lastKey && Date.now() - cur.fetchedAt < 25 * 60000) return;
   lastKey = key;
-  const url =
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+  const query =
+    `latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`;
   try {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error("open-meteo " + r.status);
-    const j = await r.json();
+    // Direct first; through the hub when the Portal's network can't reach Open-Meteo (IPv4-only host, and some
+    // Wi-Fi networks only give the Portal IPv6).
+    const j = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { signal: AbortSignal.timeout(8000) })
+      .then((r) => {
+        if (!r.ok) throw new Error("open-meteo " + r.status);
+        return r.json();
+      })
+      .catch(() => hub.weather(query));
     const w: WeatherInfo = {
       temp: j.current.temperature_2m,
       code: j.current.weather_code,

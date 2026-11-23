@@ -9,6 +9,8 @@ export interface HubApi {
   assistant(form: FormData): Promise<AssistantResponse>;
   /** Hybrid live voice: one-use Gemini token + session setup (404 when the home has no Gemini key). */
   live(context: unknown): Promise<LiveSession>;
+  /** Open-Meteo forecast through the hub (for networks where the Portal has no IPv4 internet). */
+  weather(query: string): Promise<any>;
   heartbeat(body: unknown): Promise<void>;
   uploadScreenshot(jpegBase64: string): Promise<void>;
   log(entries: unknown[]): Promise<void>;
@@ -53,6 +55,7 @@ export const httpHub: HubApi = {
   getFeed: (limit = 500) => request<{ items: FeedItem[] }>(`/api/device/feed?limit=${limit}`, {}, 30000),
   assistant: (form) => request<AssistantResponse>("/api/device/assistant", { method: "POST", body: form }, 45000),
   live: (context) => request<LiveSession>("/api/device/live", { method: "POST", body: JSON.stringify(context ?? {}) }, 10000),
+  weather: (query) => request<any>(`/api/device/weather?${query}`, {}, 15000),
   heartbeat: (body) => request<void>("/api/device/heartbeat", { method: "POST", body: JSON.stringify(body) }),
   uploadScreenshot: (jpeg) => request<void>("/api/device/screenshot", { method: "POST", body: JSON.stringify({ jpeg }) }),
   log: (entries) => request<void>("/api/device/log", { method: "POST", body: JSON.stringify(entries) }),

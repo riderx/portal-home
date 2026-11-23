@@ -209,6 +209,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
       return json({ items: await feedItems(env, origin, Number(url.searchParams.get("limit") ?? 500)) });
     if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, origin));
     if (m === "POST" && path === "/api/device/live") return json(await liveSession(req, env));
+    if (m === "GET" && path === "/api/device/weather") {
+      // Open-Meteo is IPv4-only; some Wi-Fi networks only give the Portal IPv6. Same query, fetched from here.
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?${url.searchParams.toString()}`);
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+    }
     if (m === "POST" && path === "/api/device/call") {
       const { contactId } = (await req.json()) as { contactId?: string };
       if (!contactId) throw new HttpError(400, "contactId required");

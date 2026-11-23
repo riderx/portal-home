@@ -122,6 +122,9 @@ const mockHub: HubApi = {
   async getFeed() {
     return { items: feed };
   },
+  async weather(query: string) {
+    return (await fetch(`https://api.open-meteo.com/v1/forecast?${query}`)).json();
+  },
   async live() {
     throw new Error("404 live voice not in mock");
   },
