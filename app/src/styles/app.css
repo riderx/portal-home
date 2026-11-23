@@ -2029,3 +2029,77 @@ img {
   width: 1.2em;
   height: 1.2em;
 }
+
+/* ---------- Hardware: volume bar, privacy switch warning, Quick Controls ---------- */
+.hw-volume {
+  position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 90;
+  display: flex; align-items: center; gap: 18px; padding: 16px 26px;
+  background: var(--scrim); border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text); font-size: var(--fs-body); min-width: min(560px, 90vw);
+}
+.hw-volume b { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.hw-bar { flex: 1; height: 16px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.hw-bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .15s ease-out; }
+
+.hw-hint { position: fixed; inset: 0; z-index: 95; pointer-events: auto; }
+.hw-arrow {
+  position: absolute; top: 6px; transform: translateX(-50%);
+  font-size: calc(40px + 6vmin); color: var(--accent);
+  animation: hw-bounce 1s ease-in-out infinite;
+  filter: drop-shadow(0 4px 12px var(--shadow));
+}
+@keyframes hw-bounce { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -14px); } }
+.hw-hint-card {
+  position: absolute; top: calc(60px + 9vmin); width: min(520px, calc(100vw - 32px));
+  background: var(--paper); color: var(--ink); border-radius: 24px; padding: 22px 26px;
+  box-shadow: 0 12px 40px var(--shadow);
+}
+.hw-hint-title { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: var(--fs-title); font-weight: 700; color: var(--red); }
+.hw-hint-sub { margin: 0; font-size: var(--fs-body); line-height: 1.3; }
+
+.hw-badge {
+  position: fixed; top: 10px; transform: translateX(-50%); z-index: 80;
+  display: flex; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  background: var(--red); color: var(--on-color); font-size: var(--fs-body);
+}
+
+.qc-handle {
+  position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 60;
+  width: 140px; height: 28px; border: 0; background: transparent; padding: 0;
+}
+.qc-handle::after {
+  content: ""; position: absolute; left: 30px; right: 30px; top: 12px; height: 6px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.45);
+}
+.qc-shade { position: fixed; inset: 0; z-index: 85; background: rgba(0, 0, 0, 0.45); display: flex; align-items: flex-end; justify-content: center; }
+.qc {
+  width: min(980px, 100vw); background: var(--surface); color: var(--text);
+  border-radius: 28px 28px 0 0; padding: 14px 28px 24px; box-shadow: 0 -10px 40px var(--shadow);
+  animation: qc-up .2s ease-out;
+}
+@keyframes qc-up { from { transform: translateY(100%); } to { transform: none; } }
+.qc-grip { width: 80px; height: 6px; border-radius: 999px; background: var(--line); margin: 0 auto 14px; }
+.qc-row { display: flex; align-items: center; gap: 16px; padding: 10px 0; }
+.qc-label { display: flex; align-items: center; gap: 10px; width: 8.5em; font-size: var(--fs-body); }
+.qc-step {
+  width: calc(var(--tap, 88px) * 0.85); height: calc(var(--tap, 88px) * 0.85); border-radius: 50%;
+  border: 0; background: var(--surface-3); color: var(--text); font-size: var(--fs-title);
+  display: grid; place-items: center;
+}
+.qc-step:active { background: var(--accent); color: var(--on-accent); }
+.qc-bar { height: 20px; }
+.qc-privacy { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: var(--fs-small); color: var(--text-dim); }
+.qc-privacy.is-off { color: #ff8a80; }
+.qc-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.qc-actions button {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 76px;
+  border: 0; border-radius: 18px; background: var(--surface-3); color: var(--text); font: inherit; font-size: var(--fs-body); font-weight: 600;
+}
+.qc-actions .qc-close { background: var(--accent); color: var(--on-accent); }
+@media (orientation: portrait) {
+  .qc-actions { grid-template-columns: repeat(2, 1fr); }
+  .qc-label { width: auto; }
+  .qc-row { flex-wrap: wrap; }
+}
+.hw-arrow svg { stroke-width: 3.2; }
+.hw-hint-title .icon { flex: none; width: 1.1em; height: 1.1em; }

@@ -11,6 +11,7 @@ import { localIso } from "./time";
 import { weatherString } from "./weather";
 import { cachedLocation } from "./location";
 import { liveActive, liveEnabled, startLive, stopLive } from "./live";
+import { needMedia } from "./hardware";
 
 /** He ends the conversation with one of these (French and English). */
 const STOP_RE =
@@ -111,6 +112,7 @@ function beginListeningUi(followUp = false) {
 /** "Parler" button / test button / follow-up question. */
 export async function startListening(followUp = false) {
   if (!canUseAssistant()) return;
+  if (!needMedia("mic", "voice")) return; // privacy switch: show where to turn the mic back on
   if (!followUp && !liveActive() && liveEnabled() && !conversation.onClose) return beginLive();
   await safeNative(() => PortalNative.stopSpeaking(), undefined);
   beginListeningUi(followUp);

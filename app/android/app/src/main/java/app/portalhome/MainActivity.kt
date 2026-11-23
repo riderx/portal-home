@@ -89,8 +89,28 @@ class MainActivity : BridgeActivity() {
                 Events.emit("systemMenu")
                 return true
             }
+            // Our own volume: every sound stream moves together and the app shows a volume bar.
+            if (down && !(volUpDown && volDownDown)) stepVolume(if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
+            return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun stepVolume(dir: Int) {
+        val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val music = android.media.AudioManager.STREAM_MUSIC
+        val max = am.getStreamMaxVolume(music)
+        val cur = am.getStreamVolume(music)
+        val next = (cur + dir).coerceIn(0, max)
+        val level = Math.round(next * 100f / max)
+        for (s in intArrayOf(music, android.media.AudioManager.STREAM_VOICE_CALL, android.media.AudioManager.STREAM_RING, android.media.AudioManager.STREAM_NOTIFICATION)) {
+            runCatching {
+                val m = am.getStreamMaxVolume(s)
+                val v = Math.round(level / 100f * m).let { if (s == android.media.AudioManager.STREAM_VOICE_CALL) it.coerceAtLeast(1) else it }
+                am.setStreamVolume(s, v, 0)
+            }
+        }
+        Events.emit("volumeKey", JSObject().put("level", level).put("dir", dir))
     }
 
     override fun onResume() {

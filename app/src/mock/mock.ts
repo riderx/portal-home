@@ -378,6 +378,15 @@ function applyScene() {
     case "ended":
       fakeCall({ phase: "ended", endReason: "ended", startedAt: now() - 754000, endedAt: now() });
       break;
+    case "quick":
+      setState((st) => ({ hw: { ...st.hw, quick: true, privacyKnown: true, micOff: true, camOff: true } }));
+      break;
+    case "volume":
+      setState((st) => ({ hw: { ...st.hw, volume: 60, volumeAt: now() } }));
+      break;
+    case "privacy":
+      setState((st) => ({ hw: { ...st.hw, privacyKnown: true, micOff: true, camOff: true, hint: { what: "both", reason: "call", at: now() } } }));
+      break;
     case "incoming":
       void ringIncoming({ callId: "c9", contact: contacts[0], video: true, source: "bridge" });
       break;

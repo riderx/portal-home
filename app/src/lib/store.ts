@@ -96,6 +96,19 @@ export interface AppState {
   pendingUpdate: string | null;
   lastError: string | null;
   now: number;
+  /** Hardware: volume keys, camera/mic privacy switch, Quick Controls (swipe up from the bottom). */
+  hw: HwState;
+}
+
+export interface HwState {
+  volume: number | null;
+  volumeAt: number;
+  camOff: boolean;
+  micOff: boolean;
+  privacyKnown: boolean;
+  /** "Le micro est coupé" with an arrow to the switch, shown when something needs it. */
+  hint: null | { what: "mic" | "camera" | "both"; reason: string; at: number };
+  quick: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -117,6 +130,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 let state: AppState = {
+  hw: { volume: null, volumeAt: 0, camOff: false, micOff: false, privacyKnown: false, hint: null, quick: false },
   booted: false,
   provisioning: { hubUrl: null, deviceToken: null },
   settings: DEFAULT_SETTINGS,

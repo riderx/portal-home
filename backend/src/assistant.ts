@@ -323,9 +323,30 @@ async function memories(env: Env): Promise<MemoryRow[]> {
   return results;
 }
 
+/** Next days for where the Portal is (Open-Meteo, no key), so "demain ?" gets real numbers. */
+async function forecast(lat?: number, lon?: number): Promise<string> {
+  if (!lat && !lon) return "unknown";
+  try {
+    const r = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=4` +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max",
+      { cf: { cacheTtl: 1800 } } as RequestInit,
+    );
+    const j = (await r.json()) as { daily: Record<string, number[]> & { time: string[] } };
+    const d = j.daily;
+    return d.time
+      .map((t, i) => `${t}: ${Math.round(d.temperature_2m_min[i])}–${Math.round(d.temperature_2m_max[i])}°C, rain ${d.precipitation_probability_max[i] ?? 0}%, wind ${Math.round(d.wind_speed_10m_max[i])} km/h, WMO code ${d.weather_code[i]}`)
+      .join("; ");
+  } catch {
+    return "unknown";
+  }
+}
+
 async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
   const s = settings(env);
-  const [reminders, photos, mem, apps] = await Promise.all([listReminders(env), recentCaptions(env, 10), memories(env), listApps(env)]);
+  const lat = s.locationFixed ? s.lat : (c.location?.lat ?? s.lat);
+  const lon = s.locationFixed ? s.lon : (c.location?.lon ?? s.lon);
+  const [reminders, photos, mem, apps, days] = await Promise.all([listReminders(env), recentCaptions(env, 10), memories(env), listApps(env), forecast(lat, lon)]);
   const now = c.localTime ?? new Date().toLocaleString("en-GB", { timeZone: s.timezone });
   // A location they told us (set_location / admin) always wins over the network guess sent by the device.
   const city = s.locationFixed ? s.city : (c.location?.city || "").trim();
@@ -335,7 +356,7 @@ async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
     `Where he is right now: ${city || "unknown (do not guess a city; ask where they live and save it with set_location)"}` +
     `${s.locationFixed ? " (told by the family, certain)" : " (guessed from the network, may be wrong: if they say otherwise, call set_location)"}.\n` +
     `Current local time: ${now} (${s.timezone}).\n` +
-    `Weather: ${c.weather ?? "unknown"}.\nScreen currently showing: ${c.screen ?? "home"}.\n` +
+    `Weather: ${c.weather ?? "unknown"}.\nForecast (today first): ${days}.\nScreen currently showing: ${c.screen ?? "home"}.\n` +
     `Their mini-apps (name — kind — state):\n${apps.map((a) => `${a.name} — ${a.kind} — ${summary(a, s.timezone)}`).join("\n") || "none yet"}\n` +
     `Things you remember (id: fact):\n${mem.map((m) => `${m.id}: ${m.text}`).join("\n") || "nothing yet"}\n` +
     `Family contacts (callable): ${contacts.map((x) => `${x.name}${x.relation ? ` (${x.relation})` : ""}`).join(", ") || "none yet"}.\n` +

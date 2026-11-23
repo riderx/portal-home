@@ -1,5 +1,6 @@
 // Telegram video calls through the bridge (WebSocket signalling + WebRTC media to aiortc),
 // plus the legacy "web" channel (hub room URL in an iframe).
+import { needMedia } from "./hardware";
 import type { BridgeIn, Contact } from "../types";
 import { bridge } from "./bridge";
 import { hub } from "./api";
@@ -105,6 +106,7 @@ export async function startCall(contact: Contact, opts: { video?: boolean; callI
   if (s.call && s.call.phase !== "ended") return;
   clearTimers();
   const video = opts.video !== false;
+  needMedia(video ? "both" : "mic", "call"); // privacy switch off → arrow to the switch (the call still starts)
   setState({ call: newCall(contact, "out", video, null), incoming: null, missedCall: null });
   await enterCallMode();
 
@@ -238,6 +240,7 @@ export async function answerIncoming() {
   const inc = getState().incoming;
   if (!inc) return;
   stopIncoming(false);
+  needMedia(inc.video ? "both" : "mic", "call");
   setState({ call: { ...newCall(inc.contact, "in", inc.video, inc.callId), phase: "connecting" } });
   await enterCallMode();
   if (inc.source === "web") {

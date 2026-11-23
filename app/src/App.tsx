@@ -1,4 +1,5 @@
 import { SystemMenu } from "./screens/System";
+import { PrivacyBadge, PrivacyHint, QuickControls, QuickHandle, VolumeHud } from "./components/Hardware";
 import { Component, type ReactNode } from "react";
 import { logger } from "./lib/logger";
 import { useStore } from "./lib/store";
@@ -59,6 +60,11 @@ export function App() {
         {night ? <Night /> : <Main />}
         {hasOverlay && <div className="overlay">{<Overlay />}</div>}
         <Subtitle />
+        <QuickHandle />
+        <QuickControls />
+        <PrivacyBadge />
+        <PrivacyHint />
+        <VolumeHud />
       </div>
     </ErrorBoundary>
   );

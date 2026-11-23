@@ -300,7 +300,8 @@ class Session {
       }
     }
     if (sc.outputTranscription?.text) {
-      this.replyText += sc.outputTranscription.text;
+      const chunk: string = sc.outputTranscription.text;
+      this.replyText += /[.!?…]$/.test(this.replyText) && /^\p{L}/u.test(chunk) ? " " + chunk : chunk;
       this.lastActivity = Date.now();
       this.ui({ phase: "speaking", transcript: this.userText.trim(), partial: "", reply: this.replyText.trim() });
     }

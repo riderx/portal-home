@@ -53,11 +53,61 @@ class PortalNativePlugin : Plugin() {
 
     override fun load() {
         Events.sink = { name, data -> notifyListeners(name, data, true) }
+        // The Portal's camera/mic privacy switch (top of the frame) is reported with a sticky broadcast.
+        runCatching {
+            val sticky = androidx.core.content.ContextCompat.registerReceiver(
+                context, privacyReceiver, android.content.IntentFilter(PRIVACY_ACTION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+            )
+            lastPrivacy = extrasJson(sticky)
+        }
     }
 
     override fun handleOnDestroy() {
         Events.sink = null
+        runCatching { context.unregisterReceiver(privacyReceiver) }
         super.handleOnDestroy()
+    }
+
+    private val PRIVACY_ACTION = "android.intent.action.PRIVACY_CHANGE"
+    @Volatile private var lastPrivacy: JSObject = JSObject()
+    private val privacyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            lastPrivacy = extrasJson(i)
+            Events.emit("privacy", lastPrivacy)
+        }
+    }
+
+    /** Every extra of the broadcast, with its type, so JS can read whatever keys this firmware uses. */
+    private fun extrasJson(i: Intent?): JSObject {
+        val o = JSObject()
+        val b = i?.extras ?: return o.put("available", i != null)
+        o.put("available", true)
+        val raw = JSObject()
+        for (k in b.keySet()) {
+            @Suppress("DEPRECATION") val v = b.get(k)
+            when (v) {
+                is Boolean -> raw.put(k, v)
+                is Int -> raw.put(k, v)
+                is Long -> raw.put(k, v)
+                is Float, is Double -> raw.put(k, (v as Number).toDouble())
+                null -> raw.put(k, JSObject.NULL)
+                else -> raw.put(k, v.toString())
+            }
+        }
+        return o.put("extras", raw)
+    }
+
+    @PluginMethod
+    fun getLevels(call: PluginCall) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val vol = Math.round(am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / am.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+        val b = runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(200)
+        call.resolve(JSObject().put("volume", vol).put("brightness", Math.round(b * 100f / 255)))
+    }
+
+    @PluginMethod
+    fun getPrivacy(call: PluginCall) {
+        call.resolve(lastPrivacy)
     }
 
     private val rt get() = VoiceRuntime.get(context)

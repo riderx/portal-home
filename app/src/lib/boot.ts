@@ -1,4 +1,5 @@
 // App startup: wiring between native events, bridge, hub sync and timers.
+import { wireHardware } from "./hardware";
 import { hub } from "./api";
 import { onFinal, onPartial, onWake, closeAssistant } from "./assistant";
 import { bridge } from "./bridge";
@@ -34,6 +35,7 @@ export async function boot(opts: { mock: boolean }) {
   if (!prov.hubUrl || !prov.deviceToken) setState({ screen: "setup" });
 
   wireNative();
+  wireHardware();
   bridge.on((m) => {
     if (m.type === "contacts_changed") void refreshState();
     else if (m.type === "new_message") {

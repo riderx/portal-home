@@ -98,6 +98,10 @@ export interface PortalNativePlugin {
   setKeepScreenOn(o: { on: boolean }): Promise<void>;
   wakeScreen(o?: { seconds?: number }): Promise<void>;
   setVolume(o: { level: number }): Promise<{ level: number }>;
+  /** Native 6: current media volume / screen brightness, 0–100. */
+  getLevels?(): Promise<{ volume: number; brightness: number }>;
+  /** Native 6: last camera/mic privacy switch broadcast (android.intent.action.PRIVACY_CHANGE). */
+  getPrivacy?(): Promise<{ available?: boolean; extras?: Record<string, unknown> }>;
   /** level 0-100, -1 = system control. persist also writes the system setting (needs WRITE_SETTINGS). */
   setBrightness(o: { level: number; persist?: boolean }): Promise<{ system: boolean }>;
   getDeviceInfo(): Promise<DeviceInfo>;
@@ -129,7 +133,9 @@ export interface PortalNativePlugin {
       | "modelProgress"
       | "backButton"
       | "apkStatus"
-      | "provisioning",
+      | "provisioning"
+      | "privacy"
+      | "volumeKey",
     cb: (data: any) => void,
   ): Promise<PluginListenerHandle>;
 }
