@@ -861,13 +861,14 @@ function liveSystem(env: Env) {
     `- ANY action: calling someone, reminders, messages (read, answer, mark read), photos, volume, brightness, settings, ` +
     `going home, hanging up, mini-apps (lists, trackers), inviting family.\n` +
     `- Anything to remember or forget, a new name, where they live.\n` +
-    `- Anything worth showing on the screen (weather details, lists, numbers), news, facts you are not sure of, anything ` +
-    `that needs care or thinking, health worries.\n` +
+    `- Anything worth showing on the screen (weekly weather, lists, charts), anything that needs care or thinking, health worries.\n` +
     `- Write the request in full in "request" (what they want, with every detail and who said it if you know).\n` +
     `- Before calling it, say only a very short filler (${fr ? "« Je regarde. », « Un instant. », « Je m'en occupe. »" : '"One moment."'}).\n` +
     `- When the answer comes back, say it naturally and stay close to its words. Never add facts, never say an action ` +
     `happened unless the answer says so. If the answer asks them a question, ask it.\n` +
-    `- Simple chit-chat, greetings, comfort, and questions you can answer from the context below: answer yourself.\n\n` +
+    `- Simple chit-chat, greetings, comfort, and questions you can answer from the context below: answer yourself.\n` +
+    `- Questions of fact (news, sport results, opening hours, today's humidity, a recipe, "who is…"): use google_search ` +
+    `yourself and answer directly — it is much faster than ask_claude. Use ask_claude only if it also needs the screen or an action.\n\n` +
     `Ending: when they say goodbye or that they are done (${fr ? "« merci, c'est tout », « au revoir », « stop », « ça suffit »" : '"that\'s all", "bye", "stop"'}), ` +
     `say a short goodbye and call end_conversation. If they are in danger (fall, chest pain, emergency), tell them calmly to call ` +
     `${fr ? "le 15 ou le 112" : "112 / 911"} and call ask_claude to alert the family.`
@@ -897,6 +898,8 @@ const LIVE_TOOLS = [
       },
     ],
   },
+  // Web access for the voice itself: facts, news, opening hours, humidity… answered without going through Claude.
+  { googleSearch: {} },
 ];
 
 /** POST /api/device/live → a one-use Gemini token (the API key never leaves the hub) and the session setup. */
