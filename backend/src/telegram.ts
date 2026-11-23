@@ -35,33 +35,33 @@ export async function familyInvite(env: Env) {
 /** Bot menu + description in each supported language (Telegram shows the one matching the app's language). */
 function botTexts(lang: string, name: string) {
   const T: Record<string, [string[], string, string]> = {
-    fr: [[`Appel vidéo avec ${name}`, "Ajouter un rappel : /remind 08:00 texte", "Voir les rappels", "Supprimer un rappel : /forget <numéro>", "Signaler un problème : /bug texte", "Recevoir les signalements techniques", "Choisir votre langue"],
+    fr: [[`Appel vidéo avec ${name}`, "Ajouter un rappel : /remind 08:00 texte", "Voir les rappels", "Supprimer un rappel : /forget <numéro>", "Signaler un problème : /bug texte", "Recevoir les signalements techniques", "Choisir votre langue", "Mon profil : photo, nom, lien"],
       `Le Portal de ${name}. Envoyez des photos et des messages : ils s'affichent chez lui. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
       `Photos, messages et alertes du Portal de ${name}`],
-    en: [[`Video call with ${name}`, "Add a reminder: /remind 08:00 text", "List reminders", "Delete a reminder: /forget <number>", "Report a problem: /bug text", "Receive technical problem reports", "Choose your language"],
+    en: [[`Video call with ${name}`, "Add a reminder: /remind 08:00 text", "List reminders", "Delete a reminder: /forget <number>", "Report a problem: /bug text", "Receive technical problem reports", "Choose your language", "My profile: photo, name, relation"],
       `${name}'s Portal. Send photos and messages: they show up at his home. Get his alerts (missed medicine, feeling unwell…). To join: scan the QR code shown on the Portal.`,
       `Photos, messages and alerts from ${name}'s Portal`],
-    es: [[`Videollamada con ${name}`, "Añadir un recordatorio: /remind 08:00 texto", "Ver los recordatorios", "Borrar un recordatorio: /forget <número>", "Informar de un problema: /bug texto", "Recibir los informes técnicos", "Elegir su idioma"],
+    es: [[`Videollamada con ${name}`, "Añadir un recordatorio: /remind 08:00 texto", "Ver los recordatorios", "Borrar un recordatorio: /forget <número>", "Informar de un problema: /bug texto", "Recibir los informes técnicos", "Elegir su idioma", "Mi perfil: foto, nombre, parentesco"],
       `El Portal de ${name}. Envíe fotos y mensajes: aparecen en su casa. Reciba sus alertas (medicina olvidada, malestar…). Para unirse: escanee el código QR del Portal.`,
       `Fotos, mensajes y alertas del Portal de ${name}`],
-    de: [[`Videoanruf mit ${name}`, "Erinnerung hinzufügen: /remind 08:00 Text", "Erinnerungen anzeigen", "Erinnerung löschen: /forget <Nummer>", "Problem melden: /bug Text", "Technische Problemberichte erhalten", "Ihre Sprache wählen"],
+    de: [[`Videoanruf mit ${name}`, "Erinnerung hinzufügen: /remind 08:00 Text", "Erinnerungen anzeigen", "Erinnerung löschen: /forget <Nummer>", "Problem melden: /bug Text", "Technische Problemberichte erhalten", "Ihre Sprache wählen", "Mein Profil: Foto, Name, Beziehung"],
       `Das Portal von ${name}. Senden Sie Fotos und Nachrichten: Sie erscheinen bei ihm zu Hause. Erhalten Sie seine Warnungen (vergessene Medizin, Unwohlsein…). Beitreten: QR-Code auf dem Portal scannen.`,
       `Fotos, Nachrichten und Warnungen vom Portal von ${name}`],
-    it: [[`Videochiamata con ${name}`, "Aggiungi un promemoria: /remind 08:00 testo", "Vedi i promemoria", "Elimina un promemoria: /forget <numero>", "Segnala un problema: /bug testo", "Ricevi le segnalazioni tecniche", "Scegli la tua lingua"],
+    it: [[`Videochiamata con ${name}`, "Aggiungi un promemoria: /remind 08:00 testo", "Vedi i promemoria", "Elimina un promemoria: /forget <numero>", "Segnala un problema: /bug testo", "Ricevi le segnalazioni tecniche", "Scegli la tua lingua", "Il mio profilo: foto, nome, parentela"],
       `Il Portal di ${name}. Invia foto e messaggi: appaiono a casa sua. Ricevi i suoi avvisi (medicina dimenticata, malessere…). Per unirti: scansiona il codice QR sul Portal.`,
       `Foto, messaggi e avvisi dal Portal di ${name}`],
-    pt: [[`Videochamada com ${name}`, "Adicionar um lembrete: /remind 08:00 texto", "Ver os lembretes", "Apagar um lembrete: /forget <número>", "Reportar um problema: /bug texto", "Receber os relatórios técnicos", "Escolher o seu idioma"],
+    pt: [[`Videochamada com ${name}`, "Adicionar um lembrete: /remind 08:00 texto", "Ver os lembretes", "Apagar um lembrete: /forget <número>", "Reportar um problema: /bug texto", "Receber os relatórios técnicos", "Escolher o seu idioma", "O meu perfil: foto, nome, parentesco"],
       `O Portal de ${name}. Envie fotos e mensagens: aparecem em casa dele. Receba os alertas (remédio esquecido, mal-estar…). Para entrar: leia o código QR mostrado no Portal.`,
       `Fotos, mensagens e alertas do Portal de ${name}`],
-    nl: [[`Videogesprek met ${name}`, "Herinnering toevoegen: /remind 08:00 tekst", "Herinneringen bekijken", "Herinnering verwijderen: /forget <nummer>", "Probleem melden: /bug tekst", "Technische meldingen ontvangen", "Uw taal kiezen"],
+    nl: [[`Videogesprek met ${name}`, "Herinnering toevoegen: /remind 08:00 tekst", "Herinneringen bekijken", "Herinnering verwijderen: /forget <nummer>", "Probleem melden: /bug tekst", "Technische meldingen ontvangen", "Uw taal kiezen", "Mijn profiel: foto, naam, relatie"],
       `De Portal van ${name}. Stuur foto's en berichten: ze verschijnen bij hem thuis. Ontvang zijn meldingen (vergeten medicijn, onwel…). Meedoen: scan de QR-code op de Portal.`,
       `Foto's, berichten en meldingen van de Portal van ${name}`],
-    ar: [[`مكالمة فيديو مع ${name}`, "إضافة تذكير: /remind 08:00 نص", "عرض التذكيرات", "حذف تذكير: /forget <رقم>", "الإبلاغ عن مشكلة: /bug نص", "تلقي التقارير التقنية", "اختيار لغتك"],
+    ar: [[`مكالمة فيديو مع ${name}`, "إضافة تذكير: /remind 08:00 نص", "عرض التذكيرات", "حذف تذكير: /forget <رقم>", "الإبلاغ عن مشكلة: /bug نص", "تلقي التقارير التقنية", "اختيار لغتك", "ملفي: الصورة، الاسم، صلة القرابة"],
       `بوابة ${name}. أرسل الصور والرسائل: تظهر في منزله. تلقَّ تنبيهاته (دواء منسي، توعك…). للانضمام: امسح رمز QR الظاهر على البوابة.`,
       `صور ورسائل وتنبيهات من بوابة ${name}`],
   };
   const [d, description, short] = T[lang] ?? T.fr;
-  const names = ["call", "remind", "reminders", "forget", "bug", "support", "langue"];
+  const names = ["call", "remind", "reminders", "forget", "bug", "support", "langue", "profil"];
   return { commands: names.map((command, i) => ({ command, description: d[i] })), description, short };
 }
 
@@ -153,9 +153,31 @@ async function downloadFile(env: Env, fileId: string): Promise<ArrayBuffer | nul
   return file.ok ? file.arrayBuffer() : null;
 }
 
+/** Uses the person's Telegram profile picture as their contact photo on the Portal. */
+async function photoFromTelegram(env: Env, userId: number | undefined, contactId: string): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const r = (await (await api(env, "getUserProfilePhotos", { user_id: userId, limit: 1 })).json()) as {
+      ok: boolean;
+      result?: { photos?: { file_id: string }[][] };
+    };
+    const sizes = r.result?.photos?.[0];
+    if (!sizes?.length) return false;
+    const bytes = await downloadFile(env, sizes.at(-1)!.file_id);
+    if (!bytes) return false;
+    const key = `contacts/${contactId}`;
+    await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: "image/jpeg" } });
+    await env.DB.prepare("UPDATE contacts SET photo_r2_key=?1 WHERE id=?2").bind(key, contactId).run();
+    return true;
+  } catch (e) {
+    console.error("telegram profile photo", e);
+    return false;
+  }
+}
+
 interface TgMessage {
   chat: { id: number };
-  from?: { first_name?: string; language_code?: string };
+  from?: { id?: number; first_name?: string; language_code?: string };
   text?: string;
   caption?: string;
   photo?: { file_id: string; width: number; height: number }[];
@@ -221,9 +243,11 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
     if (!safeEqual(code, env.FAMILY_PASSCODE)) return reply("Ce code n'est pas le bon. Demandez au Portal de montrer le code famille.");
     const name = (msg.from?.first_name || "Famille").trim().slice(0, 40);
     if (!contact) {
+      const cid = newId("c");
       await env.DB.prepare("INSERT INTO contacts(id,name,relation,telegram_chat_id,created_at) VALUES(?1,?2,NULL,?3,?4)")
-        .bind(newId("c"), name, chatId, Date.now())
+        .bind(cid, name, chatId, Date.now())
         .run();
+      await photoFromTelegram(env, msg.from?.id, cid);
       // Their Telegram is in another language we support: use it for them from the start.
       const tl = (msg.from?.language_code ?? "").slice(0, 2).toLowerCase();
       if (tl && tl !== "fr" && LANG_CHOICES[tl] && !(await chatLang(env, chatId))) {
@@ -235,7 +259,7 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
       `Bienvenue ${contact?.name ?? name} ! Vous faites partie de la famille de ${s.grandpaName}.\n` +
         `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n` +
         `• Vous recevrez ici les alertes (médicament oublié, s'il ne se sent pas bien…)\n` +
-        `• /call pour l'appeler · /remind 08:00 texte · /reminders\n• /langue pour choisir votre langue`,
+        `• /call pour l'appeler · /remind 08:00 texte · /reminders\n• /profil : votre photo, votre nom et votre lien avec lui · /langue pour choisir votre langue`,
     );
   }
   if (text === "/start") return reply(contact ? `Bonjour ${contact.name} !` : "Bonjour ! Scannez le QR code affiché sur le Portal pour rejoindre la famille.");
@@ -261,6 +285,14 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
 
   if (!contact) return reply("Bonjour ! Scannez le QR code affiché sur le Portal (dites « Bonjour portail, montre le code famille »), ou envoyez : /join <code famille> <VotrePrénom>");
 
+  // Members who joined before: no picture yet → their Telegram profile picture (tried once).
+  const triedKey = `tgPhotoTried:${chatId}`;
+  if (!(await env.DB.prepare("SELECT 1 FROM kv WHERE key=?1").bind(triedKey).first())) {
+    await env.DB.prepare("INSERT INTO kv(key,value) VALUES(?1,'1') ON CONFLICT(key) DO NOTHING").bind(triedKey).run();
+    const has = await env.DB.prepare("SELECT photo_r2_key FROM contacts WHERE id=?1").bind(contact.id).first<{ photo_r2_key: string | null }>();
+    if (!has?.photo_r2_key) ctx.waitUntil(photoFromTelegram(env, msg.from?.id, contact.id));
+  }
+
   const largestPhoto = msg.photo?.at(-1)?.file_id;
   const imageDoc = msg.document?.mime_type?.startsWith("image/") ? msg.document.file_id : undefined;
   const fileId = largestPhoto ?? imageDoc;
@@ -268,7 +300,9 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   if (fileId) {
     const bytes = await downloadFile(env, fileId);
     if (!bytes) return reply("Désolé, je n'ai pas pu récupérer cette photo.");
-    if ((msg.caption ?? "").trim() === "/photo") {
+    const waiting = await env.DB.prepare("SELECT value FROM kv WHERE key=?1").bind(`awaitPhoto:${chatId}`).first();
+    if ((msg.caption ?? "").trim() === "/photo" || waiting) {
+      if (waiting) await env.DB.prepare("DELETE FROM kv WHERE key=?1").bind(`awaitPhoto:${chatId}`).run();
       const key = `contacts/${contact.id}`;
       await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: msg.document?.mime_type ?? "image/jpeg" } });
       await env.DB.prepare("UPDATE contacts SET photo_r2_key=?1 WHERE id=?2").bind(key, contact.id).run();
@@ -284,6 +318,33 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
     return reply(`📸 Envoyée sur le Portal de ${s.grandpaName}.`);
   }
 
+  if (/^\/(profil|profile)\b/.test(text)) {
+    const row = await env.DB.prepare("SELECT name,relation,photo_r2_key FROM contacts WHERE id=?1").bind(contact.id).first<{ name: string; relation: string | null; photo_r2_key: string | null }>();
+    return reply(
+      `👤 Votre profil sur le Portal de ${s.grandpaName}\n` +
+        `Nom : ${row?.name}\nLien : ${row?.relation ?? "—"}\nPhoto : ${row?.photo_r2_key ? "oui ✅" : "aucune"}\n\n` +
+        `Pour changer :\n• /photo puis envoyez une photo (ou /photo telegram pour reprendre votre photo Telegram)\n` +
+        `• /nom Marie\n• /lien petite-fille (comment ${s.grandpaName} vous connaît : fille, petit-fils, voisine…)`,
+    );
+  }
+  if (/^\/photo\b/.test(text)) {
+    if (/telegram/i.test(text)) {
+      return reply((await photoFromTelegram(env, msg.from?.id, contact.id)) ? "Photo de contact mise à jour avec votre photo Telegram ✅" : "Je ne trouve pas de photo de profil Telegram (ou elle est privée). Envoyez /photo puis une photo.");
+    }
+    await env.DB.prepare("INSERT INTO kv(key,value) VALUES(?1,'1') ON CONFLICT(key) DO UPDATE SET value='1'").bind(`awaitPhoto:${chatId}`).run();
+    return reply(`📷 Envoyez maintenant la photo de vous que ${s.grandpaName} verra sur le Portal (un visage bien visible, de face).`);
+  }
+  if (/^\/nom\b/.test(text)) {
+    const n = text.replace(/^\/nom(@\w+)?\s*/, "").trim().slice(0, 40);
+    if (!n) return reply("Exemple : /nom Marie");
+    await env.DB.prepare("UPDATE contacts SET name=?1 WHERE id=?2").bind(n, contact.id).run();
+    return reply(`✅ ${s.grandpaName} vous verra maintenant sous le nom « ${n} ».`);
+  }
+  if (/^\/lien\b/.test(text)) {
+    const r = text.replace(/^\/lien(@\w+)?\s*/, "").trim().slice(0, 40);
+    await env.DB.prepare("UPDATE contacts SET relation=?1 WHERE id=?2").bind(r || null, contact.id).run();
+    return reply(r ? `✅ Lien enregistré : ${r}. Il pourra dire « appelle ma ${r} » ou « appelle mon ${r} ».` : "Lien effacé.");
+  }
   if (text === "/call") {
     const call = await createIncomingCall(env, origin, contact.name);
     if ("joining" in call && call.joining) return reply(`📞 Un appel est en cours (${call.joining.join(", ")}). Rejoignez-le ici : ${call.familyUrl}`);
@@ -330,7 +391,7 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
         : "Vous ne recevrez plus les signalements techniques.",
     );
   }
-  if (text.startsWith("/")) return reply("Commandes : /call (appeler), /bug texte (signaler un problème), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
+  if (text.startsWith("/")) return reply("Commandes : /profil (photo, nom, lien), /call (appeler), /bug texte (signaler un problème), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
   if (text) {
     const lang = await chatLang(env, chatId);
     const shown = lang && lang !== s.language ? await translate(env, text, s.language) : text;
