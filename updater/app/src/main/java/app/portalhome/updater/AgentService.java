@@ -39,6 +39,26 @@ public class AgentService extends Service {
     }
 
     static final String MAIN_PKG = "app.portalhome";
+    private long lastOk = System.currentTimeMillis();
+
+    /**
+     * DNS safety net: when a filtering DNS is set (Private DNS "hostname", e.g. Cloudflare Zero Trust) and the
+     * hub has been unreachable for 10 min, the filter is probably what broke the network → go back to
+     * automatic DNS so the Portal (and remote access) come back by themselves.
+     */
+    private void dnsSafetyNet() {
+        try {
+            String mode = android.provider.Settings.Global.getString(getContentResolver(), "private_dns_mode");
+            if (!"hostname".equals(mode) || System.currentTimeMillis() - lastOk < 10 * 60_000) return;
+            String host = android.provider.Settings.Global.getString(getContentResolver(), "private_dns_specifier");
+            android.provider.Settings.Global.putString(getContentResolver(), "private_dns_mode", "opportunistic");
+            Prefs.set(this, "dnsRolledBack", host + "@" + System.currentTimeMillis());
+            log(this, "dns safety net: hub unreachable 10 min with private DNS " + host + " -> back to automatic");
+            lastOk = System.currentTimeMillis(); // give the network time before checking again
+        } catch (Exception e) {
+            log(this, "dns safety net failed: " + e);
+        }
+    }
     private long lastRelaunch = 0;
 
     private void launchMain() {
@@ -74,6 +94,7 @@ public class AgentService extends Service {
                 wl.acquire(60_000);
                 JSONObject body = new JSONObject().put("info", info()).put("log", drainLog());
                 JSONObject res = new JSONObject(Http.request(this, "POST", "/api/device/agent", body.toString()));
+                lastOk = System.currentTimeMillis();
                 JSONArray cmds = res.optJSONArray("commands");
                 for (int i = 0; cmds != null && i < cmds.length(); i++) handle(cmds.getJSONObject(i));
                 // Watchdog: the main app reports to the hub every few minutes; silent for 10 min → relaunch it.
@@ -87,6 +108,7 @@ public class AgentService extends Service {
                 TimeUnit.SECONDS.sleep(res.optInt("pollSeconds", 20));
             } catch (Exception e) {
                 log(this, "agent error: " + e);
+                dnsSafetyNet();
                 try { TimeUnit.SECONDS.sleep(backoff); } catch (InterruptedException ignored) {}
                 backoff = Math.min(backoff * 2, 300);
             } finally {
@@ -160,7 +182,8 @@ public class AgentService extends Service {
         String webview = "?";
         try { webview = android.webkit.WebView.getCurrentWebViewPackage().packageName + " " + android.webkit.WebView.getCurrentWebViewPackage().versionName; } catch (Throwable ignored) {}
         return new JSONObject()
-                .put("package", getPackageName()).put("role", "updater").put("model", Build.MODEL).put("device", Build.DEVICE).put("sdk", Build.VERSION.SDK_INT)
+                .put("package", getPackageName()).put("role", "updater")
+                .put("privateDns", android.provider.Settings.Global.getString(getContentResolver(), "private_dns_mode") + " " + android.provider.Settings.Global.getString(getContentResolver(), "private_dns_specifier")).put("model", Build.MODEL).put("device", Build.DEVICE).put("sdk", Build.VERSION.SDK_INT)
                 .put("build", Build.DISPLAY).put("fingerprint", Build.FINGERPRINT)
                 .put("versionCode", BuildConfigCompat.versionCode(this)).put("webview", webview)
                 .put("freeRamMb", mi.availMem / 1048576).put("totalRamMb", mi.totalMem / 1048576)
