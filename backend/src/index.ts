@@ -2,6 +2,8 @@ import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { googleConnect, googleDisconnect, googleForDevice, googleStartUrl, googleStateHome, googleStatus, googleSync } from "./gaccount";
 import { createReport, supportSecret, watchLogs } from "./support";
+import { handleTgApp, previewInitData } from "./tgapp";
+import { tgAppPage } from "./pages/tgapp";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
 import { CallRoom, callMissed, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
 import { callPage } from "./pages/call";
@@ -108,6 +110,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     await callMissed(env, p[1]);
     return json({ ok: true });
   }
+
+  // ---- Telegram Mini App (family) ----
+  if (m === "GET" && path === "/tg") return html(tgAppPage());
+  if (path.startsWith("/api/tg/")) return handleTgApp(req, base, origin, path);
 
   // ---- Google account (dashboard → Connexions): OAuth callback ----
   if (m === "GET" && path === "/oauth/google/callback") {
@@ -225,6 +231,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     }
     if (m === "POST" && path === "/api/admin/agent") return adminQueue(req, env);
     if (m === "GET" && path === "/api/admin/google") return json(await googleStatus(env));
+    if (m === "GET" && path === "/api/admin/tg-initdata") return json({ initData: await previewInitData(base, url.searchParams.get("chat") ?? "") });
     if (m === "POST" && path === "/api/admin/report") {
       const { summary, test } = (await req.json().catch(() => ({}))) as { summary?: string; test?: boolean };
       if (!test && !String(summary ?? "").trim()) throw new HttpError(400, "Décrivez le problème.");

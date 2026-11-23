@@ -8,7 +8,7 @@ import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, safeEqual } from "./util";
 import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
 
-const api = (env: Env, method: string, body: unknown) =>
+export const api = (env: Env, method: string, body: unknown) =>
   fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -61,12 +61,14 @@ function botTexts(lang: string, name: string) {
       `صور ورسائل وتنبيهات من بوابة ${name}`],
   };
   const [d, description, short] = T[lang] ?? T.fr;
+  // Short menu: everything else lives in the Mini App (the old commands still work when typed).
   const names = ["call", "remind", "reminders", "forget", "bug", "support", "langue", "profil"];
-  return { commands: names.map((command, i) => ({ command, description: d[i] })), description, short };
+  const keep: Record<string, string> = { call: d[0], profil: d[7], bug: d[4] };
+  return { commands: names.filter((n) => keep[n]).map((command) => ({ command, description: keep[command] })), description, short };
 }
 
 /** The menu of one chat follows the language chosen with /langue (otherwise the app's language). */
-async function setChatMenu(env: Env, chatId: string, lang: string | null) {
+export async function setChatMenu(env: Env, chatId: string, lang: string | null) {
   const scope = { type: "chat", chat_id: Number(chatId) };
   if (!lang || lang === "fr") await api(env, "deleteMyCommands", { scope });
   else await api(env, "setMyCommands", { scope, commands: botTexts(lang, settings(env).grandpaName).commands });
@@ -94,6 +96,7 @@ export async function setupBot(env: Env) {
         allowed_updates: ["message"],
       }),
     );
+  calls.push(api(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Portal", web_app: { url: appUrl(env) } } }));
   const out = await Promise.all(calls);
   // Menus saved for one chat (/langue) hide the general one: rebuild them with the current commands.
   const { results: chats } = await env.DB.prepare("SELECT telegram_chat_id AS c FROM contacts WHERE telegram_chat_id IS NOT NULL").all<{ c: string }>();
@@ -107,13 +110,13 @@ export async function setupBot(env: Env) {
 // ---- per-person language: every bot text is written in French; a member who chose another language
 // (/langue) gets each message translated for them (links, emojis, names and numbers kept). ----
 
-const LANG_CHOICES: Record<string, string> = { fr: "Français", en: "English", es: "Español", de: "Deutsch", it: "Italiano", pt: "Português", nl: "Nederlands", ar: "العربية" };
+export const LANG_CHOICES: Record<string, string> = { fr: "Français", en: "English", es: "Español", de: "Deutsch", it: "Italiano", pt: "Português", nl: "Nederlands", ar: "العربية" };
 
 export async function chatLang(env: Env, chatId: string): Promise<string | null> {
   const r = await env.DB.prepare("SELECT value FROM kv WHERE key=?1").bind(`tgLang:${chatId}`).first<{ value: string }>();
   return r ? (JSON.parse(r.value) as string) : null;
 }
-async function setChatLang(env: Env, chatId: string, lang: string | null) {
+export async function setChatLang(env: Env, chatId: string, lang: string | null) {
   if (lang) await env.DB.prepare("INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2").bind(`tgLang:${chatId}`, JSON.stringify(lang)).run();
   else await env.DB.prepare("DELETE FROM kv WHERE key=?1").bind(`tgLang:${chatId}`).run();
 }
@@ -167,8 +170,45 @@ async function downloadFile(env: Env, fileId: string): Promise<ArrayBuffer | nul
   return file.ok ? file.arrayBuffer() : null;
 }
 
+/** Mini App URL (opened from the menu button and "Ouvrir" buttons). */
+const appUrl = (env: Env) => `${env.PUBLIC_URL || "https://openportal.store"}/tg`;
+const appKeyboard = (env: Env, text: string) => ({ inline_keyboard: [[{ text, web_app: { url: appUrl(env) } }]] });
+
+/**
+ * Welcome card after joining: the photo and name grandpa will see, "C'est bien vous ?", and a button to change them
+ * in the Mini App. Sent as a photo when there is one.
+ */
+export async function sendWelcome(env: Env, chatId: string, contactId: string) {
+  const s = settings(env);
+  const c = await env.DB.prepare("SELECT name,relation,photo_r2_key FROM contacts WHERE id=?1").bind(contactId).first<{ name: string; relation: string | null; photo_r2_key: string | null }>();
+  if (!c) return;
+  const lang = await chatLang(env, chatId).catch(() => null);
+  let caption =
+    `Bienvenue ${c.name} ! 👋 Vous faites partie de la famille de ${s.grandpaName}.\n\n` +
+    `Voici comment ${s.grandpaName} vous verra sur son Portal : ${c.name}${c.relation ? ` (${c.relation})` : ""}${c.photo_r2_key ? ", avec cette photo" : " (sans photo pour l'instant)"}. ` +
+    `C'est bien vous ? Vous pouvez changer votre prénom, votre photo et votre lien avec lui.\n\n` +
+    `Envoyez-moi des photos et des messages : ils s'affichent chez lui. Tout le reste (l'appeler, ses rappels, les albums) est dans l'app : bouton « Portal » en bas.`;
+  let btn = "✏️ Modifier mon profil";
+  if (lang && lang !== "fr") {
+    caption = await translate(env, caption, lang);
+    btn = await translate(env, btn, lang);
+  }
+  const obj = c.photo_r2_key ? await env.PHOTOS.get(c.photo_r2_key) : null;
+  if (obj) {
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    form.append("caption", caption.slice(0, 1024));
+    form.append("reply_markup", JSON.stringify(appKeyboard(env, btn)));
+    form.append("photo", new Blob([await obj.arrayBuffer()], { type: obj.httpMetadata?.contentType ?? "image/jpeg" }), "photo.jpg");
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: "POST", body: form });
+    if (r.ok) return;
+    console.error("sendPhoto welcome", r.status, await r.text());
+  }
+  await api(env, "sendMessage", { chat_id: chatId, text: caption, reply_markup: appKeyboard(env, btn) });
+}
+
 /** Uses the person's Telegram profile picture as their contact photo on the Portal. */
-async function photoFromTelegram(env: Env, userId: number | undefined, contactId: string): Promise<boolean> {
+export async function photoFromTelegram(env: Env, userId: number | undefined, contactId: string): Promise<boolean> {
   if (!userId) return false;
   try {
     const r = (await (await api(env, "getUserProfilePhotos", { user_id: userId, limit: 1 })).json()) as {
@@ -269,12 +309,9 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
         await setChatMenu(env, chatId, tl);
       }
     }
-    return reply(
-      `Bienvenue ${contact?.name ?? name} ! Vous faites partie de la famille de ${s.grandpaName}.\n` +
-        `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n` +
-        `• Vous recevrez ici les alertes (médicament oublié, s'il ne se sent pas bien…)\n` +
-        `• /call pour l'appeler · /remind 08:00 texte · /reminders\n• /profil : votre photo, votre nom et votre lien avec lui · /langue pour choisir votre langue`,
-    );
+    const me = await env.DB.prepare("SELECT id FROM contacts WHERE telegram_chat_id=?1").bind(chatId).first<{ id: string }>();
+    if (me) return sendWelcome(env, chatId, me.id);
+    return reply(`Bienvenue ${name} !`);
   }
   if (text === "/start") return reply(contact ? `Bonjour ${contact.name} !` : "Bonjour ! Scannez le QR code affiché sur le Portal pour rejoindre la famille.");
   if (text.startsWith("/join")) {
@@ -291,12 +328,9 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
         .run();
       await photoFromTelegram(env, msg.from?.id, cid);
     }
-    return reply(
-      `Bienvenue ${name} ! Vous faites partie des contacts de ${s.grandpaName}.\n` +
-        `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n• /call → appel vidéo avec ${s.grandpaName}\n` +
-        `• /profil : votre photo, votre nom et votre lien avec lui\n• /remind 08:00 Prendre les comprimés · /reminders · /forget <numéro>\n` +
-        `• Vous recevrez ici les alertes du Portal (médicament oublié, s'il ne se sent pas bien…)`,
-    );
+    const me = await env.DB.prepare("SELECT id FROM contacts WHERE telegram_chat_id=?1").bind(chatId).first<{ id: string }>();
+    if (me) return sendWelcome(env, chatId, me.id);
+    return reply(`Bienvenue ${name} !`);
   }
 
   if (!contact) return reply("Bonjour ! Scannez le QR code affiché sur le Portal (dites « Bonjour portail, montre le code famille »), ou envoyez : /join <code famille> <VotrePrénom>");
@@ -334,7 +368,8 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
     return reply(`📸 Envoyée sur le Portal de ${s.grandpaName}.`);
   }
 
-  if (/^\/(profil|profile)\b/.test(text)) {
+  if (/^\/(app|profil|profile)\b/.test(text)) return sendWelcome(env, chatId, contact.id);
+  if (/^\/(profil_old)\b/.test(text)) {
     const row = await env.DB.prepare("SELECT name,relation,photo_r2_key FROM contacts WHERE id=?1").bind(contact.id).first<{ name: string; relation: string | null; photo_r2_key: string | null }>();
     return reply(
       `👤 Votre profil sur le Portal de ${s.grandpaName}\n` +
