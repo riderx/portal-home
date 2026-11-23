@@ -98,6 +98,9 @@ export async function setupBot(env: Env) {
   // Menus saved for one chat (/langue) hide the general one: rebuild them with the current commands.
   const { results: chats } = await env.DB.prepare("SELECT telegram_chat_id AS c FROM contacts WHERE telegram_chat_id IS NOT NULL").all<{ c: string }>();
   for (const { c } of chats) await setChatMenu(env, c, await chatLang(env, c)).catch(() => undefined);
+  // Members without a picture: their Telegram profile picture (private chat id = their user id).
+  const { results: bare } = await env.DB.prepare("SELECT id,telegram_chat_id AS c FROM contacts WHERE telegram_chat_id IS NOT NULL AND photo_r2_key IS NULL").all<{ id: string; c: string }>();
+  for (const b of bare) await photoFromTelegram(env, Number(b.c), b.id);
   return out.map((r) => r.status);
 }
 
@@ -274,14 +277,16 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
     if (contact) {
       await env.DB.prepare("UPDATE contacts SET name=?1, relation=?2 WHERE id=?3").bind(name, relation, contact.id).run();
     } else {
+      const cid = newId("c");
       await env.DB.prepare("INSERT INTO contacts(id,name,relation,telegram_chat_id,created_at) VALUES(?1,?2,?3,?4,?5)")
-        .bind(newId("c"), name, relation, chatId, Date.now())
+        .bind(cid, name, relation, chatId, Date.now())
         .run();
+      await photoFromTelegram(env, msg.from?.id, cid);
     }
     return reply(
       `Bienvenue ${name} ! Vous faites partie des contacts de ${s.grandpaName}.\n` +
         `• Envoyez des photos → elles s'affichent sur le Portal\n• Envoyez un texte → il s'affiche en message\n• /call → appel vidéo avec ${s.grandpaName}\n` +
-        `• Photo avec la légende « /photo » → devient votre photo de contact\n• /remind 08:00 Prendre les comprimés · /reminders · /forget <numéro>\n` +
+        `• /profil : votre photo, votre nom et votre lien avec lui\n• /remind 08:00 Prendre les comprimés · /reminders · /forget <numéro>\n` +
         `• Vous recevrez ici les alertes du Portal (médicament oublié, s'il ne se sent pas bien…)`,
     );
   }
