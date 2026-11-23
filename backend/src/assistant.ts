@@ -339,22 +339,67 @@ async function memories(env: Env): Promise<MemoryRow[]> {
 }
 
 /** Next days for where the Portal is (Open-Meteo, no key), so "demain ?" gets real numbers. */
+/**
+ * Detailed weather for the assistants' context (both voices answer from it, no search needed): now (feels-like,
+ * humidity, wind, gusts, UV, pressure, rain), the next 12 h every 3 h, 7 days (sunrise/sunset, rain amount, UV),
+ * air quality and pollen (Open-Meteo, no key, cached 30 min).
+ */
 async function forecast(lat?: number, lon?: number): Promise<string> {
   if (!lat && !lon) return "unknown";
-  try {
-    const r = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=4` +
-        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max",
-      { cf: { cacheTtl: 1800 } } as RequestInit,
-    );
-    const j = (await r.json()) as { daily: Record<string, number[]> & { time: string[] } };
-    const d = j.daily;
-    return d.time
-      .map((t, i) => `${t}: ${Math.round(d.temperature_2m_min[i])}–${Math.round(d.temperature_2m_max[i])}°C, rain ${d.precipitation_probability_max[i] ?? 0}%, wind ${Math.round(d.wind_speed_10m_max[i])} km/h, WMO code ${d.weather_code[i]}`)
-      .join("; ");
-  } catch {
-    return "unknown";
-  }
+  const get = (u: string) => fetch(u, { cf: { cacheTtl: 1800 } } as RequestInit).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [w, aq] = (await Promise.all([
+    get(
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=7&forecast_hours=12` +
+        "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,uv_index,pressure_msl,is_day" +
+        "&hourly=temperature_2m,precipitation_probability,weather_code" +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,uv_index_max,sunrise,sunset",
+    ),
+    get(
+      `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&timezone=auto` +
+        "&current=european_aqi,pm2_5,pm10,ozone,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen",
+    ),
+  ])) as [any, any];
+  if (!w?.daily) return "unknown";
+  const r = Math.round;
+  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  const c = w.current ?? {};
+  const now = c.temperature_2m != null
+    ? `Now: ${r(c.temperature_2m)}°C (feels like ${r(c.apparent_temperature)}°C), humidity ${r(c.relative_humidity_2m)}%, ` +
+      `wind ${r(c.wind_speed_10m)} km/h from ${dirs[Math.round((c.wind_direction_10m ?? 0) / 45) % 8]} (gusts ${r(c.wind_gusts_10m)} km/h), ` +
+      `cloud cover ${r(c.cloud_cover)}%, rain now ${c.precipitation ?? 0} mm, UV ${c.uv_index ?? 0}, pressure ${r(c.pressure_msl)} hPa, WMO code ${c.weather_code}.`
+    : "";
+  const h = w.hourly;
+  const hours = h?.time
+    ? "Next hours: " +
+      h.time
+        .map((t: string, i: number) => (i % 3 === 0 ? `${t.slice(11, 16)} ${r(h.temperature_2m[i])}°C rain ${h.precipitation_probability[i] ?? 0}% code ${h.weather_code[i]}` : ""))
+        .filter(Boolean)
+        .join("; ") + "."
+    : "";
+  const d = w.daily;
+  const days =
+    "7 days (today first): " +
+    d.time
+      .map(
+        (t: string, i: number) =>
+          `${t}: ${r(d.temperature_2m_min[i])}–${r(d.temperature_2m_max[i])}°C (feels ${r(d.apparent_temperature_min[i])}–${r(d.apparent_temperature_max[i])}), ` +
+          `rain ${d.precipitation_probability_max[i] ?? 0}% / ${d.precipitation_sum[i] ?? 0} mm, wind ${r(d.wind_speed_10m_max[i])} (gusts ${r(d.wind_gusts_10m_max[i])}) km/h, ` +
+          `UV ${d.uv_index_max[i] ?? "?"}, sun ${String(d.sunrise[i]).slice(11)}–${String(d.sunset[i]).slice(11)}, code ${d.weather_code[i]}`,
+      )
+      .join("; ") +
+    ".";
+  const a = aq?.current;
+  const pollen = a
+    ? Object.entries({ alder: a.alder_pollen, birch: a.birch_pollen, grass: a.grass_pollen, mugwort: a.mugwort_pollen, olive: a.olive_pollen, ragweed: a.ragweed_pollen })
+        .filter(([, v]) => typeof v === "number" && v > 0)
+        .map(([k, v]) => `${k} ${r(v as number)}`)
+        .join(", ")
+    : "";
+  const air = a
+    ? `Air quality: European AQI ${a.european_aqi} (0-20 good, 20-40 fair, 40-60 moderate, 60-80 poor, 80+ very poor), PM2.5 ${a.pm2_5} µg/m³, ozone ${r(a.ozone)} µg/m³. ` +
+      `Pollen (grains/m³; >50 is high): ${pollen || "none"}.`
+    : "";
+  return [now, hours, days, air].filter(Boolean).join("\n");
 }
 
 async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
@@ -371,7 +416,7 @@ async function dynamicContext(env: Env, c: Ctx, contacts: ContactRow[]) {
     `Where he is right now: ${city || "unknown (do not guess a city; ask where they live and save it with set_location)"}` +
     `${s.locationFixed ? " (told by the family, certain)" : " (guessed from the network, may be wrong: if they say otherwise, call set_location)"}.\n` +
     `Current local time: ${now} (${s.timezone}).\n` +
-    `Weather: ${c.weather ?? "unknown"}.\nForecast (today first): ${days}.\nScreen currently showing: ${c.screen ?? "home"}.\n` +
+    `Weather: ${c.weather ?? "unknown"}.\nDetailed weather where he is (answer humidity, wind, rain, UV, sunrise, pollen, air quality from this; say it simply):\n${days}\nScreen currently showing: ${c.screen ?? "home"}.\n` +
     `Their mini-apps (name — kind — state):\n${apps.map((a) => `${a.name} — ${a.kind} — ${summary(a, s.timezone)}`).join("\n") || "none yet"}\n` +
     `Things you remember (id: fact):\n${mem.map((m) => `${m.id}: ${m.text}`).join("\n") || "nothing yet"}\n` +
     `Family contacts (callable): ${contacts.map((x) => `${x.name}${x.relation ? ` (${x.relation})` : ""}`).join(", ") || "none yet"}.\n` +
@@ -867,7 +912,9 @@ function liveSystem(env: Env) {
     `- When the answer comes back, say it naturally and stay close to its words. Never add facts, never say an action ` +
     `happened unless the answer says so. If the answer asks them a question, ask it.\n` +
     `- Simple chit-chat, greetings, comfort, and questions you can answer from the context below: answer yourself.\n` +
-    `- Questions of fact (news, sport results, opening hours, today's humidity, a recipe, "who is…"): use google_search ` +
+    `- Weather where they are (temperature, feels like, humidity, wind, rain, UV, sunrise/sunset, pollen, air quality, the ` +
+    `coming days): it is in the context below, answer from it at once (no search). Weekly forecast to look at → ask_claude (card).\n` +
+    `- Other questions of fact (news, sport results, opening hours, weather elsewhere, a recipe, "who is…"): use google_search ` +
     `yourself and answer directly — it is much faster than ask_claude. Use ask_claude only if it also needs the screen or an action.\n\n` +
     `Ending: when they say goodbye or that they are done (${fr ? "« merci, c'est tout », « au revoir », « stop », « ça suffit »" : '"that\'s all", "bye", "stop"'}), ` +
     `say a short goodbye and call end_conversation. If they are in danger (fall, chest pain, emergency), tell them calmly to call ` +
