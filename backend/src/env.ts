@@ -55,7 +55,7 @@ export async function refreshSettings(env: Env, force = false) {
 export const SETTING_KEYS = [
   "grandpaName", "language", "city", "lat", "lon", "timezone", "wakeWord", "bridgeUrl", "nightStart", "nightEnd",
   "slideSeconds", "allowCloudSpeech", "highAccuracyStt", "voice", "updateChannel", "adminPin",
-  "assistantName", "googleAlbumUrls", "nightMode", "locationFixed", "liveVoice",
+  "assistantName", "googleAlbumUrls", "nightMode", "locationFixed", "liveVoice", "supportChatIds", "supportWebhookUrl",
 ] as const;
 
 /** Merge a partial settings object into the D1 overrides (unknown keys dropped; null removes a key). */

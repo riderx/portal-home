@@ -41,6 +41,9 @@ Meta stopped selling Portals and the apps around them are dying. Portal Home rep
   - invite QR for relatives, recent alerts, what the assistant remembers (delete anything), the Anthropic API key.
 
 ### For you, the maintainer
+- **Problem reports**: when someone tells the Portal "ça ne marche pas", sends `/bug <texte>` to the bot, uses "Signaler un problème" on the dashboard, or when the same error repeats on the Portal, a technical report is made: versions, recent logs, the last conversation, settings (no secrets) and a screenshot, behind a signed link. It goes to:
+  - everyone who sent `/support` to the family bot (Telegram message with the link);
+  - an optional webhook (dashboard → Signaler un problème). It receives a POST of JSON `{"type":"portal.problem_report", summary, versions, logs, conversation, reportUrl, screenshotUrl, …}` with header `x-portal-signature` = hex HMAC-SHA256 of the body, using the secret shown on the dashboard. Point it at a coding agent so it can fix the problem.
 - **Updates without touching the Portal**: the interface updates itself (Capgo live updates), and new native versions install silently.
 - A separate small **updater app** keeps remote access alive even if the main app breaks.
 - Remote shell, screenshots and settings from the hub (`tools/portal-exec.sh`, `tools/portal-screenshot.sh`).

@@ -3,6 +3,7 @@ import { refreshSettings, settings } from "./env";
 import { envForHomeId, homeIdForJoinCode } from "./homes";
 import { createIncomingCall } from "./calls";
 import { storeNote, storePhoto } from "./photos";
+import { createReport, toggleSupportChat } from "./support";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, safeEqual } from "./util";
 
@@ -39,6 +40,8 @@ export async function setupBot(env: Env) {
         { command: "remind", description: "Ajouter un rappel : /remind 08:00 texte" },
         { command: "reminders", description: "Voir les rappels" },
         { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
+        { command: "bug", description: "Signaler un problème : /bug texte" },
+        { command: "support", description: "Recevoir les signalements techniques" },
       ],
       language_code: "fr",
     }),
@@ -48,6 +51,8 @@ export async function setupBot(env: Env) {
         { command: "remind", description: "Ajouter un rappel : /remind 08:00 texte" },
         { command: "reminders", description: "Voir les rappels" },
         { command: "forget", description: "Supprimer un rappel : /forget <numéro>" },
+        { command: "bug", description: "Signaler un problème : /bug texte" },
+        { command: "support", description: "Recevoir les signalements techniques" },
       ],
     }),
     api(env, "setMyDescription", {
@@ -224,7 +229,21 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
     const id = text.split(/\s+/)[1];
     return reply((await deleteReminder(env, id)) ? "Supprimé." : "Aucun rappel avec ce numéro.");
   }
-  if (text.startsWith("/")) return reply("Commandes : /call (appeler), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
+  if (text.startsWith("/bug")) {
+    const what = text.replace(/^\/bug(@\w+)?\s*/, "").trim();
+    if (!what) return reply("Décrivez le problème après /bug, par exemple : /bug la météo ne s'affiche plus");
+    const r = await createReport(env, origin, "telegram", what, contact.name);
+    return reply(`🐞 Merci, le problème est transmis${r.delivered.length ? "" : " (aucun responsable technique inscrit : envoyez /support pour le devenir)"}.`);
+  }
+  if (text.startsWith("/support")) {
+    const on = await toggleSupportChat(env, chatId);
+    return reply(
+      on
+        ? "🛠 Vous recevrez les signalements techniques du Portal (bugs, erreurs répétées) avec un lien vers le rapport. Envoyez /support à nouveau pour arrêter."
+        : "Vous ne recevrez plus les signalements techniques.",
+    );
+  }
+  if (text.startsWith("/")) return reply("Commandes : /call (appeler), /bug texte (signaler un problème), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
   if (text) {
     await storeNote(env, contact.name, text, "telegram");
     return reply(`💬 Votre message s'affiche sur le Portal de ${s.grandpaName}.`);

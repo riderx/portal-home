@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { googleConnect, googleDisconnect, googleForDevice, googleStartUrl, googleStateHome, googleStatus, googleSync } from "./gaccount";
+import { createReport, supportSecret, watchLogs } from "./support";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
 import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
 import { callPage } from "./pages/call";
@@ -39,7 +40,8 @@ async function deviceState(env: Env, origin: string) {
   ]);
   return {
     serverTime: Date.now(),
-    settings: settings(env),
+    // Support routing stays on the hub.
+    settings: (({ supportChatIds: _c, supportWebhookUrl: _w, ...rest }) => rest)(settings(env) as ReturnType<typeof settings> & { supportChatIds?: unknown; supportWebhookUrl?: unknown }),
     contacts: await Promise.all(
       contacts.results.map(async (c) => ({
         id: c.id,
@@ -122,6 +124,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
   if (m === "GET" && (p = path.match(/^\/live-ws\/(\d+)$/))) {
     if (Number(p[1]) < Date.now() || !(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad ticket");
     return liveProxy(env);
+  }
+
+  // ---- problem reports (signed links sent to the maintainers) ----
+  if (m === "GET" && (p = path.match(/^\/r\/(bug_[\w-]+)\.(json|jpg)$/))) {
+    if (!(await verifySigned(env, path, url.searchParams.get("sig")))) throw new HttpError(403, "bad signature");
+    const obj = await env.PHOTOS.get(`reports/${p[1]}.${p[2]}`);
+    if (!obj) throw new HttpError(404, "not found");
+    return new Response(obj.body, { headers: { "content-type": p[2] === "json" ? "application/json; charset=utf-8" : "image/jpeg", "cache-control": "private, max-age=3600" } });
   }
 
   // ---- signed media ----
@@ -211,6 +221,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     }
     if (m === "POST" && path === "/api/admin/agent") return adminQueue(req, env);
     if (m === "GET" && path === "/api/admin/google") return json(await googleStatus(env));
+    if (m === "POST" && path === "/api/admin/report") {
+      const { summary, test } = (await req.json().catch(() => ({}))) as { summary?: string; test?: boolean };
+      if (!test && !String(summary ?? "").trim()) throw new HttpError(400, "Décrivez le problème.");
+      return json(await createReport(env, origin, test ? "test" : "dashboard", test ? "Test d'envoi des signalements (tout va bien)." : String(summary)));
+    }
+    if (m === "GET" && path === "/api/admin/support") {
+      const s = settings(env) as unknown as { supportChatIds?: string[]; supportWebhookUrl?: string };
+      return json({ chats: (s.supportChatIds ?? []).length, webhookUrl: s.supportWebhookUrl ?? "", secret: await supportSecret(env) });
+    }
     if (m === "POST" && path === "/api/admin/google/start") return json({ url: await googleStartUrl(env, origin) });
     if (m === "POST" && path === "/api/admin/google/sync") {
       await googleSync(env, origin);
@@ -247,7 +266,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     if (m === "GET" && path === "/api/device/weather") {
       // Open-Meteo is IPv4-only; some Wi-Fi networks only give the Portal IPv6. Same query, fetched from here.
       const r = await fetch(`https://api.open-meteo.com/v1/forecast?${url.searchParams.toString()}`);
-      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", ...corsHeaders } });
     }
     if (m === "POST" && path === "/api/device/call") {
       const { contactId } = (await req.json()) as { contactId?: string };
@@ -275,6 +294,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
           ),
         );
       await env.DB.prepare("DELETE FROM device_logs WHERE at < ?1").bind(Date.now() - 7 * 86_400_000).run();
+      ctx.waitUntil(watchLogs(env, origin, list).catch((e) => console.error("watchLogs", e)));
       return json({ ok: true });
     }
     if (m === "POST" && path === "/api/device/screenshot") {

@@ -184,6 +184,25 @@ export function accountPage(): string {
     <div class="msg" id="gMsg" aria-live="polite"></div>
   </section>
 
+  <section class="card" aria-labelledby="hBug">
+    <h2 id="hBug">Signaler un problème</h2>
+    <p class="hint" style="margin:0 0 8px">Un rapport technique (journaux, versions, capture d'écran, dernière conversation) est envoyé aux responsables techniques. Le Portal en envoie aussi tout seul quand une erreur se répète, ou quand on lui dit « ça ne marche pas ».</p>
+    <form id="bugForm">
+      <label for="bugIn">Ce qui ne marche pas</label>
+      <textarea id="bugIn" rows="3" placeholder="Ex. : la météo de la semaine reste vide"></textarea>
+      <button class="wide" type="submit">Envoyer le rapport</button>
+    </form>
+    <p class="hint" id="supState" style="margin:14px 0 4px"></p>
+    <label for="hookIn">Webhook (agent de correction, facultatif)</label>
+    <input id="hookIn" type="url" placeholder="https://…" autocomplete="off" spellcheck="false">
+    <p class="hint" style="margin:4px 0 0">Chaque rapport y est envoyé en POST JSON, signé avec l'en-tête <code>x-portal-signature</code> (HMAC-SHA256 du corps) et ce secret : <code id="hookSecret">…</code></p>
+    <div class="row stack">
+      <button type="button" class="secondary" id="hookSave">Enregistrer le webhook</button>
+      <button type="button" class="secondary" id="bugTest">Envoyer un test</button>
+    </div>
+    <div class="msg" id="bugMsg" aria-live="polite"></div>
+  </section>
+
   <section class="card" aria-labelledby="hAlerts">
     <h2 id="hAlerts">Alertes récentes</h2>
     <ul class="list" id="alerts"><li class="empty">Chargement…</li></ul>
@@ -294,7 +313,7 @@ export function accountPage(): string {
   var statusTimer = null;
   function stopTimers() { if (statusTimer) clearInterval(statusTimer); statusTimer = null; }
   function loadAll() {
-    loadStatus(); loadSettings(); loadInvite(); loadAlerts(); loadMemory(); loadGoogle();
+    loadStatus(); loadSettings(); loadInvite(); loadAlerts(); loadMemory(); loadGoogle(); loadSupport();
     stopTimers(); statusTimer = setInterval(loadStatus, 30000);
   }
 
@@ -453,6 +472,42 @@ export function accountPage(): string {
       });
     } catch (e) { if (handleAuth(e)) return; ul.textContent = ""; ul.appendChild(el("li", { class: "empty" }, "Alertes indisponibles : " + errText(e))); }
   }
+
+  /* ---------- problem reports ---------- */
+  async function loadSupport() {
+    try {
+      var d = await api("/api/admin/support");
+      $("hookIn").value = d.webhookUrl || "";
+      $("hookSecret").textContent = d.secret;
+      $("supState").textContent = d.chats
+        ? "Responsables techniques sur Telegram : " + d.chats + "."
+        : "Aucun responsable technique sur Telegram : envoyez /support au bot de la famille pour recevoir les rapports.";
+    } catch (e) { handleAuth(e); }
+  }
+  $("bugForm").onsubmit = async function (ev) {
+    ev.preventDefault();
+    var t = $("bugIn").value.trim();
+    if (!t) { say("bugMsg", "Décrivez le problème.", "err"); return; }
+    say("bugMsg", "Envoi…");
+    try {
+      var r = await api("/api/admin/report", { method: "POST", body: JSON.stringify({ summary: t }) });
+      $("bugIn").value = "";
+      say("bugMsg", "Rapport envoyé ✓" + (r.delivered.length ? "" : " (gardé ici : aucun destinataire configuré)"), "ok");
+    } catch (e) { if (!handleAuth(e)) say("bugMsg", "Échec : " + errText(e), "err"); }
+  };
+  $("hookSave").onclick = async function () {
+    var u = $("hookIn").value.trim();
+    if (u && !/^https:\/\//.test(u)) { say("bugMsg", "L'adresse doit commencer par https://", "err"); return; }
+    try { await api("/api/admin/settings", { method: "PATCH", body: JSON.stringify({ supportWebhookUrl: u || null }) }); say("bugMsg", "Webhook enregistré ✓", "ok"); }
+    catch (e) { if (!handleAuth(e)) say("bugMsg", "Échec : " + errText(e), "err"); }
+  };
+  $("bugTest").onclick = async function () {
+    say("bugMsg", "Envoi du test…");
+    try {
+      var r = await api("/api/admin/report", { method: "POST", body: JSON.stringify({ test: true }) });
+      say("bugMsg", r.delivered.length ? "Test envoyé : " + r.delivered.join(", ") : "Aucun destinataire : envoyez /support au bot ou ajoutez un webhook.", r.delivered.length ? "ok" : "err");
+    } catch (e) { if (!handleAuth(e)) say("bugMsg", "Échec : " + errText(e), "err"); }
+  };
 
   /* ---------- connexions: Google ---------- */
   async function loadGoogle() {

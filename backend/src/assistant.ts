@@ -8,6 +8,7 @@ import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { bumpFeedVersion, HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
 import { googleContext } from "./gaccount";
+import { createReport } from "./support";
 import { createApp, deleteApp, findApp, listApps, summary, toCard, updateApp, type MiniKind } from "./miniapps";
 
 type Action =
@@ -167,6 +168,17 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       "check in today), urgent (call him now). Tell him kindly that you let the family know, unless that would upset him.",
     strict: true,
     input_schema: obj({ message: { type: "string" }, level: { type: "string", enum: ["info", "concern", "urgent"] } }),
+  },
+  {
+    name: "report_problem",
+    description:
+      "Send a technical problem report to the people who maintain this Portal (with logs, versions and a screenshot, so " +
+      "they can fix it). Use it when someone says something does not work, does not show, is broken or behaves strangely " +
+      "(\"ça ne marche pas\", \"la météo ne s'affiche pas\", \"signale un problème\"), or when a tool you used failed. " +
+      "summary: in French, what they tried, what happened instead, what they said (one or two sentences). Then tell them " +
+      "simply that you passed it on to the person who takes care of the Portal. Not for health or family worries (use notify_family).",
+    strict: true,
+    input_schema: obj({ summary: { type: "string" } }),
   },
   {
     name: "set_location",
@@ -489,6 +501,12 @@ async function runTool(
       if ((r.meta.changes ?? 0) > 0) await bumpFeedVersion(env);
       actions.push({ type: "settings_changed" }); // the Portal refetches its feed now
       return `Sent to ${matches[0].name}.`;
+    }
+    case "report_problem": {
+      const summary = String(input.summary ?? "").trim();
+      if (!summary) return "Empty summary, nothing sent.";
+      const r = await createReport(env, origin, "voice", summary);
+      return r.delivered.length ? "Report sent to the maintainers." : "Report saved (no maintainer reachable yet; it shows on the family dashboard).";
     }
     case "notify_family": {
       const level = ["info", "concern", "urgent"].includes(String(input.level)) ? String(input.level) : "info";
