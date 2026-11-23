@@ -82,9 +82,9 @@ export async function boot(opts: { mock: boolean }) {
 }
 
 function wireNative() {
-  void PortalNative.addListener("wake", () => {
+  void PortalNative.addListener("wake", (e: { trailingText?: string }) => {
     wakeFromNight();
-    onWake();
+    onWake(e?.trailingText || "");
   });
   void PortalNative.addListener("partialTranscript", (e) => onPartial(e));
   void PortalNative.addListener("finalTranscript", (e) => void onFinal(e));

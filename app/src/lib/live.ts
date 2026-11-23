@@ -44,9 +44,9 @@ export function liveActive() {
 }
 
 /** Start a live conversation. Resolves false when it cannot start (the caller falls back to the classic voice). */
-export async function startLive(hooks: LiveHooks): Promise<boolean> {
+export async function startLive(hooks: LiveHooks, firstText = ""): Promise<boolean> {
   if (active) return true;
-  const s = new Session(hooks);
+  const s = new Session(hooks, firstText);
   active = s;
   try {
     await s.start();
@@ -127,7 +127,8 @@ class Session {
   private started = Date.now();
   private interruptions = 0;
 
-  constructor(private hooks: LiveHooks) {}
+  /** firstText: what was said in the same breath as the wake word ("Bonjour Portail, quel temps…"). */
+  constructor(private hooks: LiveHooks, private firstText = "") {}
 
   async start() {
     // The native wake-word engine holds the mic: release it for the WebView.
@@ -190,8 +191,14 @@ class Session {
           clearTimeout(timer);
           this.ready = true;
           this.lastActivity = Date.now();
-          playListenCue();
-          for (const c of this.pending.splice(0)) this.sendAudio(c);
+          if (this.firstText) {
+            // The request was already heard by the wake engine: send it as text, drop the audio meanwhile.
+            this.pending.length = 0;
+            this.say(this.firstText);
+          } else {
+            playListenCue();
+            for (const c of this.pending.splice(0)) this.sendAudio(c);
+          }
           logger.info("live: ready", Date.now() - this.started + " ms");
           resolve();
           return;

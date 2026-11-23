@@ -59,28 +59,63 @@ function canUseAssistant() {
 }
 
 /** Native detected the wake word (it already switched itself to listening). */
-export function onWake() {
+export function onWake(trailingText = "") {
   if (!canUseAssistant()) return;
   setState({ nightWokenUntil: Date.now() + 60000 });
   if (liveEnabled()) {
-    void beginLive();
+    beginChain(trailingText);
     return;
   }
   beginListeningUi();
 }
 
+/**
+ * "Bonjour Portail, quelle est la météo de la semaine ?" in one breath: the wake engine keeps listening after
+ * the wake phrase. If he goes on talking, wait for the end of his sentence and hand it to the live voice as
+ * text; if he stops after the wake phrase, open the live conversation right away (it plays the listen cue).
+ */
+let chain: { timer: number | null; watchdog: number } | null = null;
+function endChain() {
+  if (!chain) return;
+  if (chain.timer != null) clearTimeout(chain.timer);
+  clearTimeout(chain.watchdog);
+  chain = null;
+}
+function beginChain(trailing = "") {
+  if (liveActive() || chain) return;
+  setState({
+    assistant: { phase: "listening", partial: trailing, transcript: "", reply: "", error: null, since: Date.now(), card: null, followUp: false },
+    dockVisible: false,
+    message: null,
+  });
+  chain = {
+    // Nothing more after the wake phrase within 1 s → live conversation now.
+    timer: trailing.trim()
+      ? null
+      : window.setTimeout(() => {
+          endChain();
+          void beginLive();
+        }, 1000),
+    // The sentence never ends (noise): give up waiting after 15 s.
+    watchdog: window.setTimeout(() => {
+      endChain();
+      void beginLive();
+    }, 15000),
+  };
+}
+
 /** Hybrid live voice (Gemini Live talks, Claude acts). Falls back to the classic turn-by-turn voice. */
-async function beginLive() {
+async function beginLive(firstText = "") {
   if (liveActive()) return;
   clearCloseTimer();
   if (listenWatchdog != null) clearTimeout(listenWatchdog);
   busyToken++;
   setState({
-    assistant: { phase: "listening", partial: "", transcript: "", reply: "", error: null, since: Date.now(), card: null, followUp: false },
+    assistant: { phase: firstText ? "thinking" : "listening", partial: "", transcript: firstText, reply: "", error: null, since: Date.now(), card: null, followUp: false },
     dockVisible: false,
     message: null,
   });
-  const ok = await startLive({ buildContext, runAction, pushHistory, closeAssistant });
+  const ok = await startLive({ buildContext, runAction, pushHistory, closeAssistant }, firstText);
   if (ok || !getState().assistant) return;
   // Live voice unavailable: the classic flow takes over (wake engine back on, then listen).
   await safeNative(() => PortalNative.resumeVoice(), undefined);
@@ -125,6 +160,15 @@ export async function startListening(followUp = false) {
 }
 
 export function onPartial(ev: TranscriptEvent) {
+  if (chain) {
+    // He goes on after the wake phrase: wait for the end of the sentence.
+    if ((ev.text || "").trim() && chain.timer != null) {
+      clearTimeout(chain.timer);
+      chain.timer = null;
+    }
+    setState((s) => (s.assistant ? { assistant: { ...s.assistant, partial: ev.text || "" } } : {}));
+    return;
+  }
   if (liveActive()) return;
   const a = getState().assistant;
   if (!a || a.phase !== "listening") {
@@ -135,6 +179,13 @@ export function onPartial(ev: TranscriptEvent) {
 }
 
 export async function onFinal(ev: TranscriptEvent) {
+  if (chain) {
+    endChain();
+    const said = (ev.text || "").trim();
+    logger.info("wake + request", JSON.stringify(said));
+    void beginLive(said && !isNoise(said) ? said : "");
+    return;
+  }
   if (liveActive()) return;
   if (listenWatchdog != null) clearTimeout(listenWatchdog);
   const s = getState();
@@ -277,6 +328,10 @@ function showError(msg: string, retry = false) {
 }
 
 export function closeAssistant() {
+  if (chain) {
+    endChain();
+    void safeNative(() => PortalNative.stopListening(), undefined);
+  }
   stopLive();
   clearCloseTimer();
   if (listenWatchdog != null) clearTimeout(listenWatchdog);
