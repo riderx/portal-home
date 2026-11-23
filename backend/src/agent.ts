@@ -1,5 +1,16 @@
 import type { Env } from "./env";
 import { HttpError, json, newId, safeEqual } from "./util";
+import { sendTelegram } from "./telegram";
+
+/** Telegram alert to every family member on the bot, at most once per `key` until it changes. */
+async function alertOnce(env: Env, key: string, value: string, text: string) {
+  const prev = await env.DB.prepare("SELECT value FROM kv WHERE key=?1").bind(key).first<{ value: string }>();
+  if (prev?.value === value) return;
+  await env.DB.prepare("INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2").bind(key, value).run();
+  if (!prev) return; // first observation: just remember it
+  const { results } = await env.DB.prepare("SELECT telegram_chat_id AS chat FROM contacts WHERE telegram_chat_id IS NOT NULL").all<{ chat: string }>();
+  await Promise.all(results.map((r) => sendTelegram(env, r.chat, text)));
+}
 
 /** Remote management of the Portal through the native agent (bootstrap app). */
 export function requireAdmin(req: Request, env: Env) {
@@ -41,6 +52,16 @@ export async function agentPoll(req: Request, env: Env) {
   // Watchdog input for the updater: seconds since the main app's last heartbeat.
   const hb = await env.DB.prepare("SELECT value FROM kv WHERE key='heartbeat'").first<{ value: string }>();
   const hbAt = hb ? Number((JSON.parse(hb.value) as { at?: number }).at ?? 0) : 0;
+  // Early warnings (Telegram): a Meta system update was installed, or Portal Home stopped answering.
+  const fp = (body.info as { fingerprint?: string } | undefined)?.fingerprint;
+  if (fp)
+    await alertOnce(env, "watch:fingerprint", fp, `⚠️ Le Portal a reçu une mise à jour système de Meta (${fp.split("/").slice(-2).join("/")}). Portal Home tourne toujours ; vérifiez l'écran si quelque chose a changé.`);
+  if (role === "updater" && hbAt) {
+    const silent = now - hbAt > 30 * 60_000;
+    await alertOnce(env, "watch:appSilent", silent ? "silent" : "ok", silent
+      ? "🚨 Portal Home ne répond plus depuis 30 minutes (l'outil de mise à jour essaie de le relancer). Vérifiez le Portal."
+      : "✅ Portal Home répond de nouveau.");
+  }
   return json({
     appAgeSec: hbAt ? Math.round((now - hbAt) / 1000) : -1,
     pollSeconds: results.length ? 3 : 15,
