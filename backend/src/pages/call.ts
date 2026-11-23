@@ -26,7 +26,7 @@ export const callPage = (room: string) => `<!doctype html>
   .tile .name { position:absolute; left:10px; top:8px; font-size:clamp(14px,2.4vw,22px); background:#0008; padding:4px 10px; border-radius:10px; }
   #local { position:fixed; right:16px; bottom:110px; width:22vw; max-width:240px; aspect-ratio:3/4; object-fit:cover;
            border-radius:16px; border:3px solid #fff3; transform:scaleX(-1); background:#222; z-index:3; }
-  #status { position:fixed; top:40%; left:0; right:0; text-align:center; font-size:clamp(24px,5vw,56px); text-shadow:0 2px 8px #000; z-index:4; }
+  #status { position:fixed; top:34%; left:0; right:0; padding:0 24px; text-align:center; font-size:clamp(24px,5vw,56px); text-shadow:0 2px 8px #000; z-index:4; white-space:pre-line; }
   #bar { position:fixed; left:12px; right:12px; bottom:calc(16px + env(safe-area-inset-bottom)); display:flex; gap:10px;
          justify-content:center; flex-wrap:wrap; z-index:4; }
   button { border:0; border-radius:999px; font-size:clamp(15px,4vw,22px); padding:12px 20px; color:#fff; background:#ffffff26; }
@@ -47,6 +47,7 @@ export const callPage = (room: string) => `<!doctype html>
 const params = new URLSearchParams(location.search);
 const role = params.get("role") || "family";
 const myName = params.get("name") || "";
+const callee = params.get("callee") || "";
 if (role === "grandpa") document.body.classList.add("grandpa");
 const statusEl = document.getElementById("status");
 const grid = document.getElementById("grid");
@@ -153,7 +154,15 @@ async function start() {
   ws.onmessage = async (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === "welcome") {
-      say(m.peers.length ? "Connexion…" : "Appel en cours… en attente des autres");
+      say(m.peers.length ? "Connexion…" : callee ? "On appelle " + callee + "…\\nUn message est arrivé sur son téléphone." : "Appel en cours… en attente des autres");
+      // Grandpa calling: nobody joins within 60 s → say so, tell them they missed it, close.
+      if (role === "grandpa" && !m.peers.length)
+        setTimeout(() => {
+          if (ended || peers.size) return;
+          say((callee || "La personne") + " ne répond pas pour l'instant.");
+          fetch("/call/${room}/missed", { method: "POST" }).catch(() => {});
+          setTimeout(() => finish(true), 5000);
+        }, 60000);
       // We are the newcomer: the people already here will send us their offers.
       for (const x of m.peers) addPeer(x.id, x.name);
     } else if (m.type === "peer-joined") {

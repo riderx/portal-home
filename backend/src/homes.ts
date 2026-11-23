@@ -31,6 +31,14 @@ export class HomeStore extends DurableObject {
         const sql = stmt.replace(/--.*$/gm, "").trim();
         if (sql) this.ctx.storage.sql.exec(sql);
       }
+      // Columns added after a home was created (CREATE IF NOT EXISTS does not add them).
+      for (const alter of ["ALTER TABLE photos ADD COLUMN archived_at INTEGER"]) {
+        try {
+          this.ctx.storage.sql.exec(alter);
+        } catch {
+          /* already there */
+        }
+      }
     });
   }
 

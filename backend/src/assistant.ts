@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
 import { createOutgoingCall } from "./calls";
-import { familyMessages, markMessagesRead, recentCaptions } from "./photos";
+import { clearMessages, familyMessages, markMessagesRead, recentCaptions } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { bumpFeedVersion, HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
@@ -204,9 +204,26 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     description:
       "Get the family's messages and photos sent to the Portal (Telegram), newest first, and show them on screen. " +
       "Use when he asks for his messages, who wrote, what they said. Read them aloud warmly (who, when, what). " +
-      "only_unread=true for 'new messages'. After reading them aloud, call mark_messages_read.",
+      "only_unread=true by default ('mes messages', 'j'ai des messages ?'): messages he has already heard are NOT read again. " +
+      "only_unread=false only when he explicitly asks for old/previous/all messages ('mes anciens messages', 'relis le message " +
+      "de Martin'). After reading new ones aloud, call mark_messages_read. If there are no new ones, just say so (you may " +
+      "mention he can ask for the older ones).",
     strict: true,
     input_schema: obj({ only_unread: { type: "boolean" } }),
+  },
+  {
+    name: "clear_messages",
+    description:
+      "Archive or delete family messages when he asks ('archive mes messages', 'efface les vieux messages', 'supprime le message " +
+      "de Martin'). mode 'archive': never read out again, photos stay in the photo frame. mode 'delete': gone everywhere " +
+      "(photos leave the frame too) — ask him to confirm first ('Je supprime … , d'accord ?'). scope: 'read' (already heard), " +
+      "'all', or 'sender' (with sender = the name). Say how many were archived/deleted.",
+    strict: true,
+    input_schema: obj({
+      mode: { type: "string", enum: ["archive", "delete"] },
+      scope: { type: "string", enum: ["read", "all", "sender"] },
+      sender: { type: ["string", "null"] },
+    }),
   },
   {
     name: "mark_messages_read",
@@ -593,8 +610,12 @@ async function runTool(
     }
     case "read_messages": {
       const tz = settings(env).timezone;
-      const rows = await familyMessages(env, input.only_unread === true, 5);
-      if (!rows.length) return input.only_unread ? "No new messages." : "No messages yet.";
+      const rows = await familyMessages(env, input.only_unread !== false, 5);
+      if (!rows.length) {
+        if (input.only_unread === false) return "No messages.";
+        const older = await familyMessages(env, false, 1);
+        return older.length ? "No new messages (older ones were already read to him; read them only if he asks)." : "No messages yet.";
+      }
       const when = (t: number) => new Date(t).toLocaleString("fr-FR", { timeZone: tz, weekday: "long", hour: "2-digit", minute: "2-digit" });
       actions.push({
         type: "show_card",
@@ -615,6 +636,19 @@ async function runTool(
       return rows
         .map((r) => `${r.read_at ? "" : "[NEW] "}${r.sender ?? "family"}, ${when(r.created_at)}: ${r.kind === "photo" ? `a photo${r.text ? ` ("${r.text}")` : ""}${r.caption ? ` — ${r.caption}` : ""}` : `"${r.text}"`}`)
         .join("\n");
+    }
+    case "clear_messages": {
+      const mode = input.mode === "delete" ? "delete" : "archive";
+      const scope = (["read", "all", "sender"].includes(String(input.scope)) ? input.scope : "read") as "read" | "all" | "sender";
+      let sender = typeof input.sender === "string" ? input.sender : undefined;
+      if (scope === "sender") {
+        const m = findContact(contacts, sender ?? "");
+        if (m.length === 1) sender = m[0].name;
+        if (!sender) return "Which person? No sender given.";
+      }
+      const n = await clearMessages(env, mode, scope, sender);
+      actions.push({ type: "settings_changed" }); // the Portal refetches its feed
+      return n ? `${n} message(s) ${mode === "archive" ? "archived" : "deleted"}.` : "No matching message.";
     }
     case "mark_messages_read": {
       const n = await markMessagesRead(env);

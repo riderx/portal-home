@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS photos (
   sender TEXT,
   created_at INTEGER NOT NULL,
   taken_at INTEGER,
-  read_at INTEGER                          -- family messages read by voice
+  read_at INTEGER,                         -- family messages read by voice
+  archived_at INTEGER                      -- archived/cleared by voice: never read out again (photo stays in the frame)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS photos_remote ON photos(remote_url);
 CREATE INDEX IF NOT EXISTS photos_created ON photos(created_at DESC);

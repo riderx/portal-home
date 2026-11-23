@@ -4,8 +4,8 @@ import { settings } from "./env";
 import { sendTelegram } from "./telegram";
 import { HttpError, newId } from "./util";
 
-const roomUrl = (origin: string, room: string, name: string, role: "grandpa" | "family") =>
-  `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}`;
+const roomUrl = (origin: string, room: string, name: string, role: "grandpa" | "family", callee?: string) =>
+  `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}${callee ? `&callee=${encodeURIComponent(callee)}` : ""}`;
 
 /** The call going on right now (someone is in its room), if any: lets more people join it (group call). */
 export async function activeCall(env: Env): Promise<{ callId: string; room: string; grandpaIn: boolean; names: string[] } | null> {
@@ -56,11 +56,33 @@ export async function createOutgoingCall(env: Env, origin: string, contactId: st
       sendTelegram(
         env,
         c.telegram_chat_id!,
-        `📞 ${s.grandpaName} vous appelle${group ? " (appel de groupe)" : ""} ! Touchez le lien pour rejoindre l'appel vidéo :\n${roomUrl(origin, room, c.name, "family")}`,
+        `📞 ${s.grandpaName} vous appelle${group ? " (appel de groupe)" : ""} ! Touchez le bouton pour rejoindre l'appel vidéo.`,
+        { text: "📹 Rejoindre l'appel", url: roomUrl(origin, room, c.name, "family") },
       ),
     ),
   );
-  return { callId, contactName, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa"), joinedLive: !!live && live.grandpaIn };
+  return { callId, contactName, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa", contactName), joinedLive: !!live && live.grandpaIn };
+}
+
+/** Nobody answered grandpa's call (reported by his call page after 60 s): tell them they missed it. */
+export async function callMissed(env: Env, room: string) {
+  const call = await env.DB.prepare("SELECT id,contact_name,status,direction FROM calls WHERE room=?1").bind(room).first<{
+    id: string;
+    contact_name: string | null;
+    status: string;
+    direction: string;
+  }>();
+  if (!call || call.direction !== "outgoing" || call.status !== "ringing") return;
+  await env.DB.prepare("UPDATE calls SET status='missed' WHERE id=?1").bind(call.id).run();
+  const s = settings(env);
+  const { results } = await env.DB.prepare(
+    call.contact_name === "la famille"
+      ? "SELECT telegram_chat_id AS c FROM contacts WHERE telegram_chat_id IS NOT NULL"
+      : "SELECT telegram_chat_id AS c FROM contacts WHERE telegram_chat_id IS NOT NULL AND name=?1",
+  )
+    .bind(...(call.contact_name === "la famille" ? [] : [call.contact_name ?? ""]))
+    .all<{ c: string }>();
+  await Promise.all(results.map((r) => sendTelegram(env, r.c, `📵 ${s.grandpaName} a essayé de vous appeler. Envoyez /call pour le rappeler.`)));
 }
 
 /** Family member → grandpa. Rings the Portal via a state event. If a call is going on, joins it (group call). */

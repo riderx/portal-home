@@ -21,12 +21,36 @@ export interface PhotoRow {
 /** Messages from the family (Telegram / family page), newest first; unread ones flagged. */
 export async function familyMessages(env: Env, onlyUnread: boolean, limit = 5) {
   const { results } = await env.DB.prepare(
-    `SELECT id,kind,sender,caption,text,created_at,read_at FROM photos WHERE source IN ('telegram','upload')` +
+    `SELECT id,kind,sender,caption,text,created_at,read_at FROM photos WHERE source IN ('telegram','upload') AND archived_at IS NULL` +
       `${onlyUnread ? " AND read_at IS NULL" : ""} ORDER BY created_at DESC LIMIT ?1`,
   )
     .bind(limit)
     .all<PhotoRow>();
   return results;
+}
+
+/** Archive (never read out again; photos stay in the frame) or delete (gone everywhere) family messages. */
+export async function clearMessages(env: Env, mode: "archive" | "delete", scope: "read" | "all" | "sender", sender?: string) {
+  const where =
+    `source IN ('telegram','upload') AND archived_at IS NULL` +
+    (scope === "read" ? " AND read_at IS NOT NULL" : "") +
+    (scope === "sender" ? " AND lower(sender)=lower(?1)" : "");
+  const args = scope === "sender" ? [sender ?? ""] : [];
+  if (mode === "archive") {
+    const r = await env.DB.prepare(`UPDATE photos SET archived_at=${Date.now()}, read_at=COALESCE(read_at, ${Date.now()}) WHERE ${where}`)
+      .bind(...args)
+      .run();
+    if ((r.meta.changes ?? 0) > 0) await bumpFeedVersion(env);
+    return r.meta.changes ?? 0;
+  }
+  const { results } = await env.DB.prepare(`SELECT id,r2_key FROM photos WHERE ${where}`).bind(...args).all<{ id: string; r2_key: string | null }>();
+  const keys = results.map((r) => r.r2_key).filter((k): k is string => !!k);
+  if (keys.length) await env.PHOTOS.delete(keys);
+  if (results.length) {
+    await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM photos WHERE id=?1").bind(r.id)));
+    await bumpFeedVersion(env);
+  }
+  return results.length;
 }
 
 export async function markMessagesRead(env: Env) {

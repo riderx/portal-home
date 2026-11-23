@@ -143,11 +143,19 @@ export async function translate(env: Env, text: string, to: string): Promise<str
   }
 }
 
-export async function sendTelegram(env: Env, chatId: string, text: string) {
+export async function sendTelegram(env: Env, chatId: string, text: string, button?: { text: string; url: string }) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   const lang = await chatLang(env, chatId).catch(() => null);
-  if (lang && lang !== "fr") text = await translate(env, text, lang);
-  const res = await api(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
+  if (lang && lang !== "fr") {
+    text = await translate(env, text, lang);
+    if (button) button = { ...button, text: await translate(env, button.text, lang) };
+  }
+  const res = await api(env, "sendMessage", {
+    chat_id: chatId,
+    text,
+    disable_web_page_preview: true,
+    ...(button ? { reply_markup: { inline_keyboard: [[{ text: button.text, url: button.url }]] } } : {}),
+  });
   if (!res.ok) console.error("telegram sendMessage failed", res.status, await res.text());
 }
 

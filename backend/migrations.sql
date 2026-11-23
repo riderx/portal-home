@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS call_log (
   duration_sec INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+
+-- v3: archived family messages
+ALTER TABLE photos ADD COLUMN archived_at INTEGER;

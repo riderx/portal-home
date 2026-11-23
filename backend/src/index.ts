@@ -3,7 +3,7 @@ import { patchSettings, refreshSettings, settings } from "./env";
 import { googleConnect, googleDisconnect, googleForDevice, googleStartUrl, googleStateHome, googleStatus, googleSync } from "./gaccount";
 import { createReport, supportSecret, watchLogs } from "./support";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
-import { CallRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
+import { CallRoom, callMissed, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
 import { callPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
@@ -104,6 +104,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
 
   if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
   if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) return html(callPage(p[1]));
+  if (m === "POST" && (p = path.match(/^\/call\/(room_[\w-]+)\/missed$/))) {
+    await callMissed(env, p[1]);
+    return json({ ok: true });
+  }
 
   // ---- Google account (dashboard → Connexions): OAuth callback ----
   if (m === "GET" && path === "/oauth/google/callback") {
