@@ -53,6 +53,7 @@ export interface HubEvent {
   command?: "reload" | "restart_voice" | "restart_app" | "install_apk" | "show_message" | "speak" | "set_volume" | string;
   text?: string;
   level?: number;
+  screen?: string;
   createdAt: number;
   // legacy web-room incoming call
   callId?: string;

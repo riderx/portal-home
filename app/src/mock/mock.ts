@@ -40,6 +40,14 @@ export const contacts: Contact[] = [
   { id: "tg_4", name: "Lucas", relation: lang === "fr" ? "petit-fils" : "grandson", channel: "telegram", photoUrl: portrait({ bg: "#a07ab8", skin: "#f3d2b4", hair: "#c98f45", shirt: "#2f5d4a" }) },
   { id: "tg_5", name: "Paul", relation: lang === "fr" ? "frère" : "brother", channel: "telegram", photoUrl: null },
   { id: "web_1", name: "Docteur Martin", relation: null, channel: "web", photoUrl: null },
+  // A big family (like the real one): more than one page of contacts.
+  ...(scene === "contacts-many"
+    ? ([
+        { id: "tg_6", name: "Géraldine", relation: lang === "fr" ? "belle-fille" : "daughter-in-law", channel: "telegram", photoUrl: null },
+        { id: "tg_7", name: "Marie-ange", relation: lang === "fr" ? "nièce" : "niece", channel: "telegram", photoUrl: portrait({ bg: "#b8907a", skin: "#f0c8a8", hair: "#7a4a2a", shirt: "#556b8f", long: true }) },
+        { id: "tg_8", name: "Nadège", relation: null, channel: "telegram", photoUrl: null },
+      ] as Contact[])
+    : []),
 ];
 
 const oneYearAgo = (() => {
@@ -360,6 +368,7 @@ function applyScene() {
       setState({ screen: "photos" });
       break;
     case "contacts":
+    case "contacts-many":
       setState({ screen: "contacts" });
       break;
     case "reminders":
@@ -402,6 +411,7 @@ function applyScene() {
       go("system");
       break;
     case "contacts":
+    case "contacts-many":
       go("contacts");
       break;
     case "privacy-badge":

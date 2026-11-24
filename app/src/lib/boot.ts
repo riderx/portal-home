@@ -68,8 +68,30 @@ export async function boot(opts: { mock: boolean }) {
     if (!s.call && !s.incoming && !s.reminderAlert) maybeShowNext();
   });
 
-  // Any touch counts as activity (updater idle detection, night wake).
+  // Left on another screen (contacts, reminders, settings…) and nobody touches it: back to the home screen.
+  let lastTouch = Date.now();
+  let lastScreen = getState().screen;
+  window.setInterval(() => {
+    const s = getState();
+    if (s.screen !== lastScreen) {
+      lastScreen = s.screen;
+      lastTouch = Date.now();
+    }
+    if (s.screen === "home" || s.screen === "setup") return;
+    if (s.call || s.incoming || s.assistant || s.reminderAlert) {
+      lastTouch = Date.now();
+      return;
+    }
+    const limit = s.screen === "admin" ? 5 * 60000 : 2 * 60000;
+    if (Date.now() - lastTouch > limit) {
+      logger.info("idle: back to home from", s.screen);
+      go("home");
+    }
+  }, 5000);
+
+  // Any touch counts as activity (updater idle detection, night wake, back-to-home timer).
   const onTouch = () => {
+    lastTouch = Date.now();
     markInteraction();
     if (getState().night) wakeFromNight();
   };

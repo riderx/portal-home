@@ -8,7 +8,7 @@ import { handleLegacyIncoming } from "./calls";
 import { flush, logger } from "./logger";
 import { langOf } from "./i18n";
 import { PortalNative, isNative, safeNative } from "./native";
-import { DEFAULT_SETTINGS, getState, setState } from "./store";
+import { DEFAULT_SETTINGS, getState, go, setState, type Screen } from "./store";
 import { refreshWeather } from "./weather";
 import { currentBundle, reloadApp, syncChannel } from "./updater";
 import { refreshVoiceStatus, syncVoice } from "./voice";
@@ -208,6 +208,10 @@ async function runEvent(ev: HubEvent) {
       }
       break;
     }
+    case "go":
+      // Remote check of a screen: POST /api/admin/command {"command":"go","screen":"contacts"} (then a screenshot).
+      if (ev.screen && ["home", "photos", "contacts", "reminders", "system"].includes(ev.screen)) go(ev.screen as Screen);
+      break;
     case "set_volume":
       if (typeof ev.level === "number") await safeNative(() => PortalNative.setVolume({ level: Math.max(0, Math.min(100, ev.level!)) }), { level: 0 });
       break;

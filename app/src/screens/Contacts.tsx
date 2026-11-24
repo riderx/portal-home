@@ -26,7 +26,7 @@ function ContactTile({ c, onPress }: { c: Contact; onPress: () => void }) {
       onClick={onPress}
     >
       <Avatar contact={c} size="var(--avatar)" />
-      <span className="contact-name">{c.name}</span>
+      <span className={`contact-name ${c.name.length > 15 ? "is-xlong" : c.name.length > 10 ? "is-long" : ""}`}>{c.name}</span>
       {c.relation && <span className="contact-rel">{c.relation}</span>}
     </button>
   );
@@ -44,21 +44,18 @@ export function Contacts() {
   const n = visible.length;
   return (
     <div className="screen contacts">
-      <header className="bar bar-top">
+      <header className="bar bar-top contacts-bar">
         <Button icon="back" label={T.back} onPress={() => go("home")} />
         <h1 className="screen-title">{T.whoToCall}</h1>
-        <span className="bar-actions">
-          {sorted.length > 1 && (
-            // Group call: everyone in the family gets the link on Telegram and joins the same call.
-            <Button
-              icon="people"
-              tone="accent"
-              label={T.callEveryone}
-              onPress={() => void startCall({ id: "all", name: T.wholeFamily, channel: "web" }, { video: true })}
-            />
-          )}
-          {pages > 1 && <Button icon="people" label={T.morePeople} onPress={() => setPage((p) => (p + 1) % pages)} />}
-        </span>
+        {sorted.length > 1 && (
+          // Group call: everyone in the family gets the link on Telegram and joins the same call.
+          <Button
+            icon="people"
+            tone="accent"
+            label={T.callEveryone}
+            onPress={() => void startCall({ id: "all", name: T.wholeFamily, channel: "web" }, { video: true })}
+          />
+        )}
       </header>
       {needsBridge && bridgeState !== "open" && bridgeState !== "off" && (
         <p className="banner" role="status">
@@ -68,10 +65,22 @@ export function Contacts() {
       {n === 0 ? (
         <p className="empty-text">{T.noContacts}</p>
       ) : (
-        <div className={`contact-grid n${n}`}>
-          {visible.map((c) => (
-            <ContactTile key={c.id} c={c} onPress={() => void startCall(c, { video: true })} />
-          ))}
+        <div className="contacts-body">
+          <div className={`contact-grid n${n}`}>
+            {visible.map((c) => (
+              <ContactTile key={c.id} c={c} onPress={() => void startCall(c, { video: true })} />
+            ))}
+          </div>
+          {pages > 1 && (
+            <Button
+              icon="next"
+              vertical
+              className="contacts-more"
+              label={T.morePeopleShort}
+              sub={`${page + 1} / ${pages}`}
+              onPress={() => setPage((p) => (p + 1) % pages)}
+            />
+          )}
         </div>
       )}
     </div>

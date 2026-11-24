@@ -600,6 +600,25 @@ img {
   background: radial-gradient(ellipse at 50% 0%, #2a211a 0%, var(--bg) 70%);
 }
 .bar-actions { display: flex; gap: var(--gap); justify-content: flex-end; }
+/* One line: [Retour] [title] [Toute la famille]; labels never wrap, the title gives way (ellipsis). */
+.contacts-bar > .btn { flex: 0 0 auto; white-space: nowrap; }
+.contacts-bar .screen-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contacts-body { flex: 1 1 auto; display: flex; min-height: 0; align-items: stretch; padding-right: calc(var(--pad) * 0.8); }
+.contacts-body .contact-grid { flex: 1 1 auto; min-width: 0; }
+.contacts-more {
+  flex: 0 0 auto;
+  align-self: center;
+  width: calc(var(--tap) * 1.9);
+  min-height: 46%;
+  margin-left: calc(var(--gap) * 0.5);
+  white-space: nowrap;
+}
+.contacts-more .btn-sub { font-size: var(--fs-body); font-weight: 600; }
+/* The photo shrinks with the screen height so the name always shows under it. */
+.contact .avatar { max-width: 20vh; max-height: 20vh; }
+.contact-grid.n1 .avatar,
+.contact-grid.n2 .avatar,
+.contact-grid.n3 .avatar { max-width: 40vh; max-height: 40vh; }
 .contact-grid {
   flex: 1 1 auto;
   display: grid;
@@ -1975,6 +1994,21 @@ img {
 
 /* Portrait Portal (800×1280): stack the card above the reply instead of two cramped columns. */
 @media (orientation: portrait) {
+  .contacts-body { flex-direction: column; padding-right: 0; }
+  .contacts-more {
+    flex-direction: row;
+    width: auto;
+    min-height: 0;
+    align-self: stretch;
+    margin: 0 calc(var(--pad) * 1.2) var(--pad);
+  }
+  .contacts-more .btn-icon { margin: 0 calc(var(--gap) * 0.5) 0 0; }
+  .contacts-more .btn-text { flex-direction: row; align-items: baseline; }
+  .contacts-more .btn-sub { margin: 0 0 0 0.6em; }
+  .contact .avatar { max-width: 17vh; max-height: 17vh; }
+}
+
+@media (orientation: portrait) {
   .assistant.has-card {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr);
@@ -2135,3 +2169,7 @@ img {
 }
 .hw-arrow svg { stroke-width: 3.2; }
 .hw-hint-title .icon { flex: none; width: 1.1em; height: 1.1em; }
+
+/* Long names ("Docteur Martin", "Marie-ange") stay on one line in a smaller size instead of being cut. */
+.contact-name.is-long { font-size: calc(var(--fs-title) * 0.78); }
+.contact-name.is-xlong { font-size: calc(var(--fs-title) * 0.64); }
