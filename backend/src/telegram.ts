@@ -7,6 +7,7 @@ import { createReport, toggleSupportChat } from "./support";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, safeEqual } from "./util";
 import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
+import { familyChat } from "./tgagent";
 
 export const api = (env: Env, method: string, body: unknown) =>
   fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
@@ -36,10 +37,10 @@ export async function familyInvite(env: Env) {
 function botTexts(lang: string, name: string) {
   const T: Record<string, [string[], string, string]> = {
     fr: [[`Appel vidéo avec ${name}`, "Ajouter un rappel : /remind 08:00 texte", "Voir les rappels", "Supprimer un rappel : /forget <numéro>", "Signaler un problème : /bug texte", "Recevoir les signalements techniques", "Choisir votre langue", "Mon profil : photo, nom, lien"],
-      `Le Portal de ${name}. Envoyez des photos et des messages : ils s'affichent chez lui. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
+      `Le Portal de ${name}. Envoyez des photos : elles s'affichent chez lui. Écrivez-moi comme à une personne : je lui transmets vos messages, j'appelle, je gère ses rappels et les réglages du Portal. Recevez ses alertes (médicament oublié, malaise…). Pour rejoindre : scannez le QR code affiché sur le Portal.`,
       `Photos, messages et alertes du Portal de ${name}`],
     en: [[`Video call with ${name}`, "Add a reminder: /remind 08:00 text", "List reminders", "Delete a reminder: /forget <number>", "Report a problem: /bug text", "Receive technical problem reports", "Choose your language", "My profile: photo, name, relation"],
-      `${name}'s Portal. Send photos and messages: they show up at his home. Get his alerts (missed medicine, feeling unwell…). To join: scan the QR code shown on the Portal.`,
+      `${name}'s Portal. Send photos: they show up at his home. Chat with me like with a person: I pass on your messages, call him, manage his reminders and the Portal's settings. Get his alerts (missed medicine, feeling unwell…). To join: scan the QR code shown on the Portal.`,
       `Photos, messages and alerts from ${name}'s Portal`],
     es: [[`Videollamada con ${name}`, "Añadir un recordatorio: /remind 08:00 texto", "Ver los recordatorios", "Borrar un recordatorio: /forget <número>", "Informar de un problema: /bug texto", "Recibir los informes técnicos", "Elegir su idioma", "Mi perfil: foto, nombre, parentesco"],
       `El Portal de ${name}. Envíe fotos y mensajes: aparecen en su casa. Reciba sus alertas (medicina olvidada, malestar…). Para unirse: escanee el código QR del Portal.`,
@@ -187,7 +188,7 @@ export async function sendWelcome(env: Env, chatId: string, contactId: string) {
     `Bienvenue ${c.name} ! 👋 Vous faites partie de la famille de ${s.grandpaName}.\n\n` +
     `Voici comment ${s.grandpaName} vous verra sur son Portal : ${c.name}${c.relation ? ` (${c.relation})` : ""}${c.photo_r2_key ? ", avec cette photo" : " (sans photo pour l'instant)"}. ` +
     `C'est bien vous ? Vous pouvez changer votre prénom, votre photo et votre lien avec lui.\n\n` +
-    `Envoyez-moi des photos et des messages : ils s'affichent chez lui. Tout le reste (l'appeler, ses rappels, les albums) est dans l'app : bouton « Portal » en bas.`;
+    `Envoyez-moi des photos : elles s'affichent chez lui. Et écrivez-moi comme à une personne : « dis à ${s.grandpaName} que je passe dimanche », « appelle-le », « rappelle-lui son comprimé à 8h », « le Portal est-il allumé ? »… L'app « Portal » (bouton en bas) regroupe aussi tout ça.`;
   let btn = "✏️ Modifier mon profil";
   if (lang && lang !== "fr") {
     caption = await translate(env, caption, lang);
@@ -444,6 +445,8 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   }
   if (text.startsWith("/")) return reply("Commandes : /profil (photo, nom, lien), /call (appeler), /bug texte (signaler un problème), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
   if (text) {
+    // Free text → the family assistant (chat, leave a message, settings…). Without AI: shown on the Portal as before.
+    if (await familyChat(env, origin, { id: contact.id, name: contact.name, chatId, tgUserId: msg.from?.id }, text)) return;
     const lang = await chatLang(env, chatId);
     const shown = lang && lang !== s.language ? await translate(env, text, s.language) : text;
     await storeNote(env, contact.name, shown, "telegram");
