@@ -983,7 +983,7 @@ function liveSystem(env: Env) {
     `- Other questions of fact (news, sport results, opening hours, weather elsewhere, a recipe, "who is…"): use google_search ` +
     `yourself and answer directly — it is much faster than ask_claude. Use ask_claude only if it also needs the screen or an action.\n\n` +
     `Ending: when they say goodbye or that they are done (${fr ? "« merci, c'est tout », « au revoir », « stop », « ça suffit »" : '"that\'s all", "bye", "stop"'}), ` +
-    `say a short goodbye and call end_conversation. If they are in danger (fall, chest pain, emergency), tell them calmly to call ` +
+    `or tell you to stop or go away (${fr ? "« tu peux arrêter », « tu peux y aller », « laisse-moi »" : '"you can stop", "you can go"'}), say only ${fr ? "« D'accord. »" : '"Okay."'} and call end_conversation immediately — no recap, no question, no "n'hésitez pas". If they are in danger (fall, chest pain, emergency), tell them calmly to call ` +
     `${fr ? "le 15 ou le 112" : "112 / 911"} and call ask_claude to alert the family.`
   );
 }
