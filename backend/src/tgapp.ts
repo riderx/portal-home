@@ -7,7 +7,7 @@ import { envForHomeId } from "./homes";
 import { createIncomingCall } from "./calls";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { createReport, toggleSupportChat } from "./support";
-import { chatLang, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
+import { chatLang, createInvite, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
 import { bumpFeedVersion, HttpError, json, signedUrl } from "./util";
 
 const enc = new TextEncoder();
@@ -88,6 +88,10 @@ export async function handleTgApp(req: Request, base: Env, origin: string, path:
   if (m === "POST" && path === "/api/tg/call") {
     const c = await createIncomingCall(env, origin, contact.name);
     return json({ url: c.familyUrl });
+  }
+  if (m === "POST" && path === "/api/tg/invite") {
+    const b = await body();
+    return json(await createInvite(env, { id: contact.id, name: contact.name, chatId }, typeof b.name === "string" ? b.name : null, typeof b.relation === "string" ? b.relation : null));
   }
   if (m === "POST" && path === "/api/tg/reminders") {
     const b = await body();

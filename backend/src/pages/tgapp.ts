@@ -4,6 +4,7 @@ export const tgAppPage = () => `<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Portal</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
   :root {
     --bg: var(--tg-theme-bg-color, #fff); --text: var(--tg-theme-text-color, #111); --hint: var(--tg-theme-hint-color, #888);
@@ -44,6 +45,8 @@ export const tgAppPage = () => `<!doctype html>
   .fam .p.self .pic { outline: 3px solid var(--btn); outline-offset: 2px; }
   .fam b { display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .fam small { color: var(--hint); font-size:13px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #qr { display:grid; place-items:center; margin-top:12px; }
+  #qr img { width: 220px; height: 220px; image-rendering: pixelated; background:#fff; padding:8px; border-radius:12px; }
   .album a { color: var(--btn); text-decoration:none; word-break: break-all; }
 </style></head>
 <body>
@@ -56,7 +59,21 @@ export const tgAppPage = () => `<!doctype html>
   <button class="big" id="callBtn"></button>
 
   <h2 id="hFamily"></h2>
-  <div class="card"><div class="fam" id="famList"></div></div>
+  <div class="card">
+    <div class="fam" id="famList"></div>
+    <button class="secondary" id="inviteOpen"></button>
+    <div id="invitePanel" hidden>
+      <label for="invName" id="lInvName"></label><input id="invName" maxlength="40">
+      <label for="invRel" id="lInvRel"></label><input id="invRel" maxlength="40">
+      <button id="invSend"></button>
+      <div class="row">
+        <button class="secondary" id="invOther"></button>
+        <button class="secondary" id="invQr"></button>
+      </div>
+      <div id="qr" hidden></div>
+      <div class="msg" id="invMsg"></div>
+    </div>
+  </div>
 
   <h2 id="hProfile"></h2>
   <div class="card">
@@ -105,8 +122,8 @@ if (tg) { tg.ready(); tg.expand(); }
 const initData = tg ? tg.initData : "";
 const $ = (id) => document.getElementById(id);
 const T = {
-  fr: { family: (n) => "La famille de " + n, you: "(vous)", photos: "Photos", addAlbum: "Ajouter un album Google Photos", albumOk: "Album ajouté ✓ (il apparaît sur le Portal dans quelques minutes)", remove: "Retirer", delPhoto: "Supprimer cette photo du Portal ?", yourPhotos: "Les photos envoyées par la famille (vous pouvez supprimer les vôtres) :", call: (n) => "📹 Appeler " + n + " en vidéo", seen: (n) => n + " vous voit comme ça sur son Portal.", profile: "Mon profil", name: "Mon prénom", rel: (n) => "Mon lien avec " + n + " (fille, petit-fils, voisine…)", save: "Enregistrer", photo: "📷 Changer la photo", tgPhoto: "Photo Telegram", saved: "Enregistré ✓", photoOk: "Photo mise à jour ✓", noTgPhoto: "Pas de photo Telegram visible.", rem: (n) => "Rappels de " + n, remText: "Prendre les comprimés", add: "Ajouter le rappel", daily: "tous les jours", del: "Supprimer", lang: "Langue", bug: "Signaler un problème", bugPh: "Ce qui ne marche pas sur le Portal…", send: "Envoyer", sent: "Merci, c'est transmis ✓", support: "Recevoir les rapports techniques", calling: "Appel en cours…", none: "Aucun rappel." },
-  en: { family: (n) => n + "'s family", you: "(you)", photos: "Photos", addAlbum: "Add a Google Photos album", albumOk: "Album added ✓ (shows on the Portal in a few minutes)", remove: "Remove", delPhoto: "Delete this photo from the Portal?", yourPhotos: "Photos sent by the family (you can delete yours):", call: (n) => "📹 Video call " + n, seen: (n) => n + " sees you like this on the Portal.", profile: "My profile", name: "My first name", rel: (n) => "How " + n + " knows me (daughter, grandson, neighbour…)", save: "Save", photo: "📷 Change photo", tgPhoto: "Telegram photo", saved: "Saved ✓", photoOk: "Photo updated ✓", noTgPhoto: "No visible Telegram photo.", rem: (n) => n + "'s reminders", remText: "Take the pills", add: "Add reminder", daily: "every day", del: "Delete", lang: "Language", bug: "Report a problem", bugPh: "What does not work on the Portal…", send: "Send", sent: "Thanks, sent ✓", support: "Receive technical reports", calling: "Calling…", none: "No reminders." },
+  fr: { family: (n) => "La famille de " + n, you: "(vous)", photos: "Photos", addAlbum: "Ajouter un album Google Photos", albumOk: "Album ajouté ✓ (il apparaît sur le Portal dans quelques minutes)", remove: "Retirer", delPhoto: "Supprimer cette photo du Portal ?", yourPhotos: "Les photos envoyées par la famille (vous pouvez supprimer les vôtres) :", call: (n) => "📹 Appeler " + n + " en vidéo", seen: (n) => n + " vous voit comme ça sur son Portal.", profile: "Mon profil", name: "Mon prénom", rel: (n) => "Mon lien avec " + n + " (fille, petit-fils, voisine…)", save: "Enregistrer", photo: "📷 Changer la photo", tgPhoto: "Photo Telegram", saved: "Enregistré ✓", photoOk: "Photo mise à jour ✓", noTgPhoto: "Pas de photo Telegram visible.", rem: (n) => "Rappels de " + n, remText: "Prendre les comprimés", add: "Ajouter le rappel", daily: "tous les jours", del: "Supprimer", lang: "Langue", bug: "Signaler un problème", bugPh: "Ce qui ne marche pas sur le Portal…", send: "Envoyer", sent: "Merci, c'est transmis ✓", support: "Recevoir les rapports techniques", calling: "Appel en cours…", none: "Aucun rappel.", invite: "➕ Inviter quelqu'un", invName: "Son prénom (facultatif)", invRel: (n) => "Son lien avec " + n + " (facultatif)", invSend: "📨 Envoyer l'invitation sur Telegram", invOther: "SMS, WhatsApp…", invQr: "QR code", invQrHint: "Faites scanner ce code avec l'appareil photo de son téléphone.", invCopied: "Lien copié ✓ — collez-le dans un SMS ou WhatsApp.", invNote: "Vous serez prévenu quand la personne aura rejoint." },
+  en: { family: (n) => n + "'s family", you: "(you)", photos: "Photos", addAlbum: "Add a Google Photos album", albumOk: "Album added ✓ (shows on the Portal in a few minutes)", remove: "Remove", delPhoto: "Delete this photo from the Portal?", yourPhotos: "Photos sent by the family (you can delete yours):", call: (n) => "📹 Video call " + n, seen: (n) => n + " sees you like this on the Portal.", profile: "My profile", name: "My first name", rel: (n) => "How " + n + " knows me (daughter, grandson, neighbour…)", save: "Save", photo: "📷 Change photo", tgPhoto: "Telegram photo", saved: "Saved ✓", photoOk: "Photo updated ✓", noTgPhoto: "No visible Telegram photo.", rem: (n) => n + "'s reminders", remText: "Take the pills", add: "Add reminder", daily: "every day", del: "Delete", lang: "Language", bug: "Report a problem", bugPh: "What does not work on the Portal…", send: "Send", sent: "Thanks, sent ✓", support: "Receive technical reports", calling: "Calling…", none: "No reminders.", invite: "➕ Invite someone", invName: "Their first name (optional)", invRel: (n) => "How they know " + n + " (optional)", invSend: "📨 Send the invitation on Telegram", invOther: "SMS, WhatsApp…", invQr: "QR code", invQrHint: "Let them scan this code with their phone's camera.", invCopied: "Link copied ✓ — paste it in an SMS or WhatsApp.", invNote: "You'll be told when they have joined." },
 };
 let t = T.fr, me = null;
 async function api(path, opts = {}) {
@@ -145,6 +162,8 @@ function render() {
   for (const [k, v] of Object.entries(me.langs)) { const o = document.createElement("option"); o.value = k; o.textContent = v; if (k === me.lang) o.selected = true; sel.appendChild(o); }
   $("hBug").textContent = t.bug; $("bugIn").placeholder = t.bugPh; $("bugBtn").textContent = t.send; $("lSupport").textContent = t.support;
   $("supportIn").checked = !!me.support;
+  $("inviteOpen").textContent = t.invite; $("lInvName").textContent = t.invName; $("lInvRel").textContent = t.invRel(g);
+  $("invSend").textContent = t.invSend; $("invOther").textContent = t.invOther; $("invQr").textContent = t.invQr;
 }
 async function loadFamily() {
   const d = await api("/api/tg/family").catch(() => null);
@@ -230,6 +249,36 @@ $("bugBtn").onclick = async () => {
   const text = $("bugIn").value.trim(); if (!text) return;
   try { await api("/api/tg/bug", { method: "POST", body: JSON.stringify({ text }) }); $("bugIn").value = ""; say("bugMsg", t.sent); }
   catch (e) { say("bugMsg", e.message); }
+};
+// ---- invite someone: a personal link (name/relation pre-filled when they join), sent on Telegram, by another app or as a QR code ----
+let invite = null, invKey = "";
+async function getInvite() {
+  const key = $("invName").value.trim() + "|" + $("invRel").value.trim();
+  if (!invite || key !== invKey) {
+    invite = await api("/api/tg/invite", { method: "POST", body: JSON.stringify({ name: $("invName").value, relation: $("invRel").value }) });
+    invKey = key;
+  }
+  return invite;
+}
+$("inviteOpen").onclick = () => { $("invitePanel").hidden = false; $("inviteOpen").hidden = true; $("invName").focus(); };
+$("invSend").onclick = async () => {
+  try { const d = await getInvite(); say("invMsg", t.invNote); if (tg && tg.openTelegramLink) tg.openTelegramLink(d.shareUrl); else open(d.shareUrl); }
+  catch (e) { say("invMsg", e.message); }
+};
+$("invOther").onclick = async () => {
+  try {
+    const d = await getInvite();
+    if (navigator.share) { try { await navigator.share({ text: d.text + "\\n" + d.url }); say("invMsg", t.invNote); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    await navigator.clipboard.writeText(d.text + "\\n" + d.url).then(() => say("invMsg", t.invCopied), () => say("invMsg", d.url));
+  } catch (e) { say("invMsg", e.message); }
+};
+$("invQr").onclick = async () => {
+  try {
+    const d = await getInvite();
+    const box = $("qr"); box.innerHTML = ""; box.hidden = false;
+    if (typeof window.qrcode === "function") { const q = window.qrcode(0, "M"); q.addData(d.url); q.make(); const i = new Image(); i.src = q.createDataURL(8, 0); i.alt = "QR"; box.appendChild(i); }
+    say("invMsg", t.invQrHint + " " + t.invNote);
+  } catch (e) { say("invMsg", e.message); }
 };
 $("supportIn").onchange = async () => { await api("/api/tg/support", { method: "POST", body: JSON.stringify({ on: $("supportIn").checked }) }); };
 load();

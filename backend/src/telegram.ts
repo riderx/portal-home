@@ -32,6 +32,47 @@ export async function familyInvite(env: Env) {
   return bot ? { bot, code: env.FAMILY_PASSCODE, url: `https://t.me/${bot}?start=${encodeURIComponent(env.FAMILY_PASSCODE)}` } : null;
 }
 
+/** A personal invitation from a family member: "/start <code>_i<token>", optionally with the guest's name and relation. */
+interface Invite {
+  byId: string;
+  byName: string;
+  byChatId: string;
+  name: string | null;
+  relation: string | null;
+  at: number;
+  used?: boolean;
+}
+const INVITE_DAYS = 30;
+
+export async function createInvite(env: Env, by: { id: string; name: string; chatId: string }, name?: string | null, relation?: string | null) {
+  const bot = await botUsername(env);
+  if (!bot) throw new HttpError(503, "Telegram bot not configured");
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => A[b % A.length]).join("");
+  const inv: Invite = { byId: by.id, byName: by.name, byChatId: by.chatId, name: name?.trim().slice(0, 40) || null, relation: relation?.trim().slice(0, 40) || null, at: Date.now() };
+  await env.DB.prepare("INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2").bind(`invite:${token}`, JSON.stringify(inv)).run();
+  const g = settings(env).grandpaName;
+  const url = `https://t.me/${bot}?start=${encodeURIComponent(env.FAMILY_PASSCODE)}_i${token}`;
+  const hello = inv.name ? `Bonjour ${inv.name} ! ` : "";
+  const text = `${hello}${by.name} vous invite sur le Portal de ${g} : envoyez-lui des photos et des messages, et appelez-le en vidéo. Touchez le lien pour rejoindre la famille 👇`;
+  return { url, text, shareUrl: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`, name: inv.name };
+}
+
+/** "/start" payload → family code + optional personal invitation token. */
+export function parseStart(payload: string): { code: string; token: string | null } {
+  const m = /^(.+)_i([A-Za-z0-9]{8})$/.exec(payload.trim());
+  return m ? { code: m[1], token: m[2] } : { code: payload.trim(), token: null };
+}
+
+async function takeInvite(env: Env, token: string | null): Promise<Invite | null> {
+  if (!token) return null;
+  const row = await env.DB.prepare("SELECT value FROM kv WHERE key=?1").bind(`invite:${token}`).first<{ value: string }>();
+  if (!row) return null;
+  const inv = JSON.parse(row.value) as Invite;
+  if (Date.now() - inv.at > INVITE_DAYS * 86400_000) return null;
+  return inv;
+}
+
 /** French command menu + description for the family bot (POST /api/admin/telegram/setup). */
 /** Bot menu + description in each supported language (Telegram shows the one matching the app's language). */
 function botTexts(lang: string, name: string) {
@@ -269,7 +310,7 @@ async function homeEnvForChat(env: Env, msg: TgMessage): Promise<Env> {
   const chatId = String(msg.chat.id);
   const text = (msg.text ?? "").trim();
   if (text.startsWith("/start ")) {
-    const homeId = await homeIdForJoinCode(env, text.slice(7).trim());
+    const homeId = await homeIdForJoinCode(env, parseStart(text.slice(7)).code);
     if (homeId) {
       await env.DB.prepare("INSERT INTO tg_links(chat_id,home_id) VALUES(?1,?2) ON CONFLICT(chat_id) DO UPDATE SET home_id=?2").bind(chatId, homeId).run();
       const h = await envForHomeId(env, homeId);
@@ -294,14 +335,21 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
 
   // QR code on the Portal → t.me/<bot>?start=<code> → "/start <code>": join in one tap, name from Telegram.
   if (text.startsWith("/start ")) {
-    const code = text.slice(7).trim();
+    const { code, token } = parseStart(text.slice(7));
     if (!safeEqual(code, env.FAMILY_PASSCODE)) return reply("Ce code n'est pas le bon. Demandez au Portal de montrer le code famille.");
-    const name = (msg.from?.first_name || "Famille").trim().slice(0, 40);
+    const inv = await takeInvite(env, token);
+    // A named invitation fills in the guest's name and relation once; shared further, it falls back to their Telegram name.
+    const named = inv && !inv.used ? inv : null;
+    const name = (named?.name || msg.from?.first_name || "Famille").trim().slice(0, 40);
     if (!contact) {
       const cid = newId("c");
-      await env.DB.prepare("INSERT INTO contacts(id,name,relation,telegram_chat_id,created_at) VALUES(?1,?2,NULL,?3,?4)")
-        .bind(cid, name, chatId, Date.now())
+      await env.DB.prepare("INSERT INTO contacts(id,name,relation,telegram_chat_id,created_at) VALUES(?1,?2,?3,?4,?5)")
+        .bind(cid, name, named?.relation ?? null, chatId, Date.now())
         .run();
+      if (inv) {
+        if (inv.name) await env.DB.prepare("UPDATE kv SET value=?1 WHERE key=?2").bind(JSON.stringify({ ...inv, used: true }), `invite:${token}`).run();
+        if (inv.byChatId !== chatId) await sendTelegram(env, inv.byChatId, `🎉 ${name} a rejoint la famille de ${s.grandpaName} grâce à votre invitation.`).catch(() => {});
+      }
       await photoFromTelegram(env, msg.from?.id, cid);
       // Their Telegram is in another language we support: use it for them from the start.
       const tl = (msg.from?.language_code ?? "").slice(0, 2).toLowerCase();

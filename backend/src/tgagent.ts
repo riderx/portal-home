@@ -10,7 +10,7 @@ import { createIncomingCall } from "./calls";
 import { storeNote } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { createReport } from "./support";
-import { api, chatLang, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
+import { api, chatLang, createInvite, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
 import { bumpFeedVersion, newId } from "./util";
 
 type Button = { text: string; url?: string; web_app?: { url: string } };
@@ -112,6 +112,17 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: "report_problem",
     description: "Send a problem report about the Portal to whoever maintains it (with logs and a screenshot).",
     input_schema: obj({ text: { type: "string" } }, ["text"]),
+  },
+  {
+    name: "invite_someone",
+    description:
+      "Invite a new person (relative, friend, neighbour, carer) to join the family on the Portal. Creates a personal Telegram " +
+      "invitation link and attaches a button to forward it; when they join, their name/relation are filled in and the inviter is told. " +
+      "Give the link in the reply too (they can send it by SMS/WhatsApp).",
+    input_schema: obj({
+      name: { type: "string", description: "First name of the person invited, if known" },
+      relation: { type: "string", description: "Their relation to grandpa (petite-fille, voisine…), if known" },
+    }),
   },
   {
     name: "open_app",
@@ -289,6 +300,11 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
     case "report_problem": {
       const r = await createReport(env, origin, "telegram", str("text"), me.name);
       return r.delivered.length ? "report sent to the maintainers" : "report saved, but nobody is registered to receive reports yet";
+    }
+    case "invite_someone": {
+      const inv = await createInvite(env, me, input.name ? String(input.name) : null, input.relation ? String(input.relation) : null);
+      buttons.push({ text: inv.name ? `📨 Envoyer l'invitation à ${inv.name}` : "📨 Envoyer l'invitation", url: inv.shareUrl });
+      return `Invitation link (valid ${30} days): ${inv.url}. A button to forward it on Telegram is attached.`;
     }
     case "open_app":
       buttons.push({ text: "📱 Ouvrir l'app Portal", web_app: { url: `${origin}/tg` } });
