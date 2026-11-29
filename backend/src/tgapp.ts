@@ -4,7 +4,7 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { envForHomeId } from "./homes";
-import { createIncomingCall } from "./calls";
+import { createIncomingCall, createLookIn } from "./calls";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { createReport, toggleSupportChat } from "./support";
 import { chatLang, createInvite, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
@@ -65,6 +65,7 @@ export async function handleTgApp(req: Request, base: Env, origin: string, path:
       lang: (await chatLang(env, chatId)) ?? "fr",
       langs: LANG_CHOICES,
       support: (s.supportChatIds ?? []).map(String).includes(chatId),
+      lookIn: s.lookIn !== false,
       reminders: await listReminders(env),
     });
   }
@@ -88,6 +89,10 @@ export async function handleTgApp(req: Request, base: Env, origin: string, path:
   if (m === "POST" && path === "/api/tg/call") {
     const c = await createIncomingCall(env, origin, contact.name);
     return json({ url: c.familyUrl });
+  }
+  if (m === "POST" && path === "/api/tg/look") {
+    const c = await createLookIn(env, origin, contact.name);
+    return json({ url: c.familyUrl, busy: c.busy });
   }
   if (m === "POST" && path === "/api/tg/invite") {
     const b = await body();

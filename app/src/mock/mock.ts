@@ -392,6 +392,9 @@ function applyScene() {
       fakeCall({ remoteVideo: false });
       __setMockStreams(canvasStream("self"), canvasStream("remote"));
       break;
+    case "look-in":
+      fakeCall({ lookIn: true, roomUrl: "about:blank", contact: contacts[0] });
+      break;
     case "noanswer":
       fakeCall({ phase: "ended", endReason: "no_answer", startedAt: null, endedAt: now(), contact: contacts[1] });
       break;

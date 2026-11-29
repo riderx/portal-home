@@ -6,7 +6,7 @@ import { bridge } from "./bridge";
 import { hub } from "./api";
 import { logger } from "./logger";
 import { PortalNative, safeNative } from "./native";
-import { startRingtone, stopRingtone } from "./sounds";
+import { playChime, startRingtone, stopRingtone } from "./sounds";
 import { getState, patchCall, setState, type CallInfo, type EndReason } from "./store";
 
 const DEFAULT_ICE: RTCIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
@@ -434,6 +434,27 @@ export function handleLegacyIncoming(ev: { callId?: string; from?: string; roomU
   const s = getState();
   const contact = s.contacts.find((c) => c.name === ev.from || c.id === ev.from) || { id: ev.from || "web", name: ev.from || "?", channel: "web" as const };
   void ringIncoming({ callId: ev.callId, contact, video: true, source: "web", roomUrl: ev.roomUrl });
+}
+
+/**
+ * Family opened the camera from Telegram ("voir la caméra"): join the web room without him answering — but never
+ * silently: the screen wakes, a chime plays and the call screen says who is looking, with a big Stop button.
+ */
+export async function startLookIn(ev: { callId?: string; from?: string; roomUrl?: string }) {
+  if (!ev.callId || !ev.roomUrl) return;
+  const s = getState();
+  if (s.incoming || (s.call && s.call.phase !== "ended")) {
+    void hub.webCallStatus(ev.callId, "declined").catch(() => {});
+    return;
+  }
+  if (s.call) dismissCall();
+  const contact = s.contacts.find((c) => c.name === ev.from) || { id: ev.from || "web", name: ev.from || "?", channel: "web" as const, photoUrl: null };
+  logger.info("look-in from", ev.from);
+  setState({ nightWokenUntil: Date.now() + 10 * 60000, reminderAlert: null });
+  await safeNative(() => PortalNative.wakeScreen({ seconds: 90 }), undefined);
+  void playChime();
+  setState({ call: { ...newCall(contact, "in", true, ev.callId), lookIn: true, roomUrl: ev.roomUrl, phase: "active", startedAt: Date.now() } });
+  await enterCallMode();
 }
 
 /** Mock mode only: show canned streams without a real peer connection. */

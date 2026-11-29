@@ -22,6 +22,7 @@ export interface CallInfo {
   endedAt: number | null;
   roomUrl: string | null; // web-channel calls
   hasRemoteStream: boolean;
+  lookIn?: boolean; // family opened the camera remotely ("voir la caméra"): answered by itself, banner shown
 }
 
 export interface IncomingInfo {

@@ -4,7 +4,7 @@ import type { DeviceState, HubEvent } from "../types";
 import { hub } from "./api";
 import { bridge } from "./bridge";
 import { cachedFeed, cachedState, loadJSON, prunePhotoCache, saveFeed, saveJSON, saveState } from "./cache";
-import { handleLegacyIncoming } from "./calls";
+import { handleLegacyIncoming, startLookIn } from "./calls";
 import { flush, logger } from "./logger";
 import { langOf } from "./i18n";
 import { PortalNative, isNative, safeNative } from "./native";
@@ -157,6 +157,10 @@ async function runEvent(ev: HubEvent) {
   if (ev.type === "incoming_call") {
     // Stale legacy calls (older than 60 s) are ignored.
     if (Date.now() - (ev.createdAt || 0) < 60000) handleLegacyIncoming(ev);
+    return;
+  }
+  if (ev.type === "look_in") {
+    if (Date.now() - (ev.createdAt || 0) < 90000) await startLookIn(ev);
     return;
   }
   if (ev.type !== "command") return;

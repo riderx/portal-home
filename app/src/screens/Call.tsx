@@ -75,8 +75,9 @@ export function CallScreen({ call }: { call: CallInfo }) {
     return (
       <div className="screen call call-web">
         <iframe className="call-iframe" src={call.roomUrl} allow="camera; microphone; autoplay" title={name} />
+        {call.lookIn && <div className="look-banner">{T.lookingIn(name)}</div>}
         <nav className="call-controls is-single">
-          <Button tone="red" icon="phoneDown" label={T.hangUp} onPress={hangUp} className="btn-hangup" />
+          <Button tone="red" icon="phoneDown" label={call.lookIn ? T.stopLook : T.hangUp} onPress={hangUp} className="btn-hangup" />
         </nav>
       </div>
     );

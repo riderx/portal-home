@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Env } from "./env";
 import { patchSettings, settings } from "./env";
 import { claude, FALLBACK_BETA, MODEL } from "./ai";
-import { createIncomingCall } from "./calls";
+import { createIncomingCall, createLookIn } from "./calls";
 import { storeNote } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { createReport } from "./support";
@@ -75,6 +75,7 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       night_end: { type: "string" },
       slide_seconds: { type: "integer" },
       night_mode: { type: "boolean" },
+      look_in: { type: "boolean", description: "Allow the family to open the Portal's camera remotely" },
       assistant_name: { type: "string" },
       volume: { type: "integer" },
     }),
@@ -112,6 +113,13 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: "report_problem",
     description: "Send a problem report about the Portal to whoever maintains it (with logs and a screenshot).",
     input_schema: obj({ text: { type: "string" } }, ["text"]),
+  },
+  {
+    name: "look_at_camera",
+    description:
+      "Open the Portal's camera to check on grandpa right now (when they are worried: no answer, fall, silence). The Portal " +
+      "joins by itself, chimes and shows who is looking; the person starts with mic and camera off and can talk. Attaches the button.",
+    input_schema: obj({}),
   },
   {
     name: "invite_someone",
@@ -203,6 +211,7 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
         nightStart: s.nightStart,
         nightEnd: s.nightEnd,
         nightMode: s.nightMode,
+        lookIn: s.lookIn,
         slideSeconds: s.slideSeconds,
         assistantName: s.assistantName,
         wakeWord: s.wakeWord,
@@ -222,6 +231,7 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
       }
       if (typeof input.slide_seconds === "number") patch.slideSeconds = Math.max(3, Math.min(120, Math.round(input.slide_seconds)));
       if (typeof input.night_mode === "boolean") patch.nightMode = input.night_mode;
+      if (typeof input.look_in === "boolean") patch.lookIn = input.look_in;
       if (typeof input.assistant_name === "string") patch.assistantName = str("assistant_name").slice(0, 30);
       if (str("city")) {
         const g = (await (
@@ -300,6 +310,15 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
     case "report_problem": {
       const r = await createReport(env, origin, "telegram", str("text"), me.name);
       return r.delivered.length ? "report sent to the maintainers" : "report saved, but nobody is registered to receive reports yet";
+    }
+    case "look_at_camera": {
+      try {
+        const c = await createLookIn(env, origin, me.name);
+        buttons.push({ text: c.busy ? "📹 Rejoindre l'appel en cours" : "👁 Voir la caméra", url: c.familyUrl });
+        return c.busy ? `A call is going on (${c.busy.join(", ")}): the button joins it.` : "Camera ready: the button opens it (valid now; the Portal shows who is looking).";
+      } catch (e) {
+        return `Not possible: ${(e as Error).message}`;
+      }
     }
     case "invite_someone": {
       const inv = await createInvite(env, me, input.name ? String(input.name) : null, input.relation ? String(input.relation) : null);

@@ -48,6 +48,8 @@ const params = new URLSearchParams(location.search);
 const role = params.get("role") || "family";
 const myName = params.get("name") || "";
 const callee = params.get("callee") || "";
+// "Voir la caméra" from Telegram: you watch the Portal; your mic and camera start off (turn the mic on to talk).
+const look = params.get("look") === "1";
 if (role === "grandpa") document.body.classList.add("grandpa");
 const statusEl = document.getElementById("status");
 const grid = document.getElementById("grid");
@@ -146,6 +148,14 @@ async function start() {
     });
   } catch (e) { say("Caméra ou micro bloqués : " + e.message); return; }
   const localEl = document.getElementById("local");
+  if (look) {
+    localStream.getAudioTracks().forEach((t) => (t.enabled = false));
+    localStream.getVideoTracks().forEach((t) => (t.enabled = false));
+    document.getElementById("mute").textContent = "🎤 Lui parler";
+    document.getElementById("cam").textContent = "Montrer ma caméra";
+    document.getElementById("hang").textContent = "Fermer";
+    localEl.style.display = "none";
+  }
   localEl.srcObject = localStream;
   localEl.play().catch(() => {});
 
@@ -154,7 +164,7 @@ async function start() {
   ws.onmessage = async (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === "welcome") {
-      say(m.peers.length ? "Connexion…" : callee ? "On appelle " + callee + "…\\nUn message est arrivé sur son téléphone." : "Appel en cours… en attente des autres");
+      say(m.peers.length ? "Connexion…" : look ? "On ouvre la caméra du Portal…\\n(jusqu'à 30 secondes)" : callee ? "On appelle " + callee + "…\\nUn message est arrivé sur son téléphone." : "Appel en cours… en attente des autres");
       // Grandpa calling: nobody joins within 60 s → say so, tell them they missed it, close.
       if (role === "grandpa" && !m.peers.length)
         setTimeout(() => {
@@ -212,10 +222,13 @@ function finish(notify) {
 window.hangUp = () => { say("Appel terminé"); finish(true); };
 document.getElementById("hang").onclick = window.hangUp;
 document.getElementById("mute").onclick = (e) => {
-  const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Micro" : "Micro coupé";
+  const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled;
+  e.target.textContent = look ? (t.enabled ? "🎤 On vous entend" : "🎤 Lui parler") : t.enabled ? "Micro" : "Micro coupé";
 };
 document.getElementById("cam").onclick = (e) => {
-  const t = localStream.getVideoTracks()[0]; t.enabled = !t.enabled; e.target.textContent = t.enabled ? "Caméra" : "Caméra coupée";
+  const t = localStream.getVideoTracks()[0]; t.enabled = !t.enabled;
+  e.target.textContent = look ? (t.enabled ? "Cacher ma caméra" : "Montrer ma caméra") : t.enabled ? "Caméra" : "Caméra coupée";
+  if (look) document.getElementById("local").style.display = t.enabled ? "" : "none";
 };
 start();
 </script></body></html>`;

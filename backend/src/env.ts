@@ -55,7 +55,7 @@ export async function refreshSettings(env: Env, force = false) {
 export const SETTING_KEYS = [
   "grandpaName", "language", "city", "lat", "lon", "timezone", "wakeWord", "bridgeUrl", "nightStart", "nightEnd",
   "slideSeconds", "allowCloudSpeech", "highAccuracyStt", "voice", "updateChannel", "adminPin",
-  "assistantName", "googleAlbumUrls", "nightMode", "locationFixed", "liveVoice", "supportChatIds", "supportWebhookUrl",
+  "assistantName", "googleAlbumUrls", "nightMode", "locationFixed", "liveVoice", "supportChatIds", "supportWebhookUrl", "lookIn",
 ] as const;
 
 /** Merge a partial settings object into the D1 overrides (unknown keys dropped; null removes a key). */
@@ -97,6 +97,8 @@ export function settings(env: Env) {
     nightMode: false,
     // false: the Portal detects its own location (Wi-Fi / network) and the app sends it with each request.
     locationFixed: false,
+    // Family can open the Portal's camera from Telegram (the Portal answers by itself, shows who is looking and chimes).
+    lookIn: true,
   };
   const merged = { ...base, ...(overridesOf(env) as Partial<typeof base>) };
   if (!merged.wakeWord) merged.wakeWord = merged.language === "fr" ? "bonjour portail" : "hey portal";

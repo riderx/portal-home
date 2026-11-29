@@ -4,8 +4,8 @@ import { settings } from "./env";
 import { sendTelegram } from "./telegram";
 import { HttpError, newId } from "./util";
 
-const roomUrl = (origin: string, room: string, name: string, role: "grandpa" | "family", callee?: string) =>
-  `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}${callee ? `&callee=${encodeURIComponent(callee)}` : ""}`;
+const roomUrl = (origin: string, room: string, name: string, role: "grandpa" | "family", callee?: string, look = false) =>
+  `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}${callee ? `&callee=${encodeURIComponent(callee)}` : ""}${look ? "&look=1" : ""}`;
 
 /** The call going on right now (someone is in its room), if any: lets more people join it (group call). */
 export async function activeCall(env: Env): Promise<{ callId: string; room: string; grandpaIn: boolean; names: string[] } | null> {
@@ -107,6 +107,35 @@ export async function createIncomingCall(env: Env, origin: string, fromName: str
     ),
   ]);
   return { callId, familyUrl: roomUrl(origin, room, fromName, "family") };
+}
+
+/**
+ * "Voir la caméra": a family member worried about grandpa opens the Portal's camera without him having to answer.
+ * The Portal joins the room by itself, but never silently: it wakes the screen, chimes, and shows
+ * "👁 <name> regarde" with a big button to stop. The family member starts with mic and camera off (they can talk).
+ * Every look is written to the alerts log. Can be switched off with the setting lookIn.
+ */
+export async function createLookIn(env: Env, origin: string, fromName: string) {
+  const s = settings(env);
+  if (!s.lookIn) throw new HttpError(403, `La caméra à distance est désactivée sur le Portal de ${s.grandpaName}.`);
+  const hb = await env.DB.prepare("SELECT value FROM kv WHERE key='heartbeat'").first<{ value: string }>();
+  const seen = hb ? Number((JSON.parse(hb.value) as { at?: number }).at ?? 0) : 0;
+  if (seen && Date.now() - seen > 12 * 60_000) throw new HttpError(503, `Le Portal de ${s.grandpaName} ne répond pas (hors ligne depuis ${Math.round((Date.now() - seen) / 60_000)} min).`);
+  const live = await activeCall(env).catch(() => null);
+  if (live) return { callId: live.callId, familyUrl: roomUrl(origin, live.room, fromName, "family"), busy: live.names };
+  const room = newId("room");
+  const callId = newId("call");
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO calls(id,room,direction,contact_name,status,created_at) VALUES(?1,?2,'incoming',?3,'answered',?4)").bind(callId, room, `👁 ${fromName}`, now),
+    env.DB.prepare("INSERT INTO events(id,type,payload,created_at) VALUES(?1,'look_in',?2,?3)").bind(
+      newId("ev"),
+      JSON.stringify({ callId, from: fromName, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa") }),
+      now,
+    ),
+    env.DB.prepare("INSERT INTO alerts(id,level,text,created_at) VALUES(?1,'info',?2,?3)").bind(newId("al"), `${fromName} a regardé la caméra du Portal à distance.`, now),
+  ]);
+  return { callId, familyUrl: roomUrl(origin, room, fromName, "family", undefined, true), busy: null };
 }
 
 export async function setCallStatus(env: Env, callId: string, status: string) {
