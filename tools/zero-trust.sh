@@ -41,10 +41,18 @@ setup)
   ;;
 domains)
   hours=$(( ${DAYS:-1} * 24 )); since=$(date -u -d "-$hours hours" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$hours"H +%Y-%m-%dT%H:%M:%SZ)
-  q=$(jq -n --arg acc "$CF_ACCOUNT_ID" --arg since "$since" '{query: "query($acc:String!,$since:Time!){viewer{accounts(filter:{accountTag:$acc}){gatewayResolverQueriesAdaptiveGroups(limit:500,filter:{datetime_geq:$since},orderBy:[count_DESC]){count dimensions{queryName locationName resolverDecision}}}}}", variables: {acc: $acc, since: $since}}')
+  q=$(jq -n --arg acc "$CF_ACCOUNT_ID" --arg since "$since" '{query: "query($acc:String!,$since:Time!){viewer{accounts(filter:{accountTag:$acc}){gatewayResolverQueriesAdaptiveGroups(limit:500,filter:{datetime_geq:$since,AND:[{queryName_notlike:\"%.metric.gstatic.com\"},{queryName_notlike:\"%.in-addr.arpa\"}]},orderBy:[count_DESC]){count dimensions{queryName locationName resolverDecision}}}}}", variables: {acc: $acc, since: $since}}')
   r=$(curl -sS https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" --data "$q")
   jq -e '.errors == null' >/dev/null <<<"$r" || { echo "GraphQL error: $(jq -c '.errors' <<<"$r")" >&2; exit 1; }
   jq -r '.data.viewer.accounts[0].gatewayResolverQueriesAdaptiveGroups[] | "\(.count)\t\(.dimensions.resolverDecision)\t\(.dimensions.queryName)"' <<<"$r"
+  ;;
+hourly)
+  # Domains per hour (same noise filter), oldest first: to see what the Portal looked up around an event.
+  hours=$(( ${DAYS:-1} * 24 )); since=$(date -u -d "-$hours hours" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$hours"H +%Y-%m-%dT%H:%M:%SZ)
+  q=$(jq -n --arg acc "$CF_ACCOUNT_ID" --arg since "$since" '{query: "query($acc:String!,$since:Time!){viewer{accounts(filter:{accountTag:$acc}){gatewayResolverQueriesAdaptiveGroups(limit:5000,filter:{datetime_geq:$since,AND:[{queryName_notlike:\"%.metric.gstatic.com\"},{queryName_notlike:\"%.in-addr.arpa\"}]},orderBy:[datetimeHour_ASC]){count dimensions{datetimeHour queryName resolverDecision}}}}}", variables: {acc: $acc, since: $since}}')
+  r=$(curl -sS https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" --data "$q")
+  jq -e '.errors == null' >/dev/null <<<"$r" || { echo "GraphQL error: $(jq -c '.errors' <<<"$r")" >&2; exit 1; }
+  jq -r '.data.viewer.accounts[0].gatewayResolverQueriesAdaptiveGroups[] | "\(.dimensions.datetimeHour)\t\(.count)\t\(.dimensions.resolverDecision)\t\(.dimensions.queryName)"' <<<"$r"
   ;;
 block)
   : "${BLOCK_DOMAINS:?space-separated domains}"
@@ -57,5 +65,5 @@ block)
   if [ -n "$id" ]; then r=$(cf PUT "/gateway/rules/$id" "$body"); else r=$(cf POST /gateway/rules "$body"); fi
   ok "$r"; echo "Blocking: $BLOCK_DOMAINS"
   ;;
-*) echo "usage: $0 status|setup|domains|block" >&2; exit 2 ;;
+*) echo "usage: $0 status|setup|domains|hourly|block" >&2; exit 2 ;;
 esac

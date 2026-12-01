@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: status | setup | domains | block
+        description: status | setup | domains | hourly | block
         default: status
       days:
         description: "domains: how many days back"
