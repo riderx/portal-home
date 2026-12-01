@@ -94,6 +94,8 @@ function addPeer(id, name) {
   const p = { pc, name, pendingIce: [], tile: null, audio: null, offerer: false };
   peers.set(id, p);
   localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+  // Watching without our own camera/mic (look mode, or permissions refused): still receive the Portal's picture and sound.
+  for (const kind of ["audio", "video"]) if (!localStream.getTracks().some((t) => t.kind === kind)) pc.addTransceiver(kind, { direction: "recvonly" });
   pc.ontrack = (e) => {
     const stream = e.streams[0];
     const t = tileFor(p);
@@ -146,10 +148,16 @@ async function start() {
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-  } catch (e) { say("Caméra ou micro bloqués : " + e.message); return; }
+  } catch (e) {
+    if (!look) { say("Caméra ou micro bloqués : " + e.message); return; }
+    // Look mode works without our camera: try the mic only (to talk), else watch only.
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => new MediaStream());
+  }
   const localEl = document.getElementById("local");
   if (look) {
     localStream.getAudioTracks().forEach((t) => (t.enabled = false));
+    // The Portal checks for requests every 30 s: no answer after 75 s → say so instead of waiting forever.
+    setTimeout(() => { if (!ended && !peers.size) say("Le Portal n'a pas ouvert la caméra.\\nIl est peut-être hors ligne ou en cours de mise à jour. Réessayez dans 2 minutes."); }, 75000);
     localStream.getVideoTracks().forEach((t) => (t.enabled = false));
     document.getElementById("mute").textContent = "🎤 Lui parler";
     document.getElementById("cam").textContent = "Montrer ma caméra";
@@ -222,11 +230,11 @@ function finish(notify) {
 window.hangUp = () => { say("Appel terminé"); finish(true); };
 document.getElementById("hang").onclick = window.hangUp;
 document.getElementById("mute").onclick = (e) => {
-  const t = localStream.getAudioTracks()[0]; t.enabled = !t.enabled;
+  const t = localStream.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled;
   e.target.textContent = look ? (t.enabled ? "🎤 On vous entend" : "🎤 Lui parler") : t.enabled ? "Micro" : "Micro coupé";
 };
 document.getElementById("cam").onclick = (e) => {
-  const t = localStream.getVideoTracks()[0]; t.enabled = !t.enabled;
+  const t = localStream.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled;
   e.target.textContent = look ? (t.enabled ? "Cacher ma caméra" : "Montrer ma caméra") : t.enabled ? "Caméra" : "Caméra coupée";
   if (look) document.getElementById("local").style.display = t.enabled ? "" : "none";
 };
