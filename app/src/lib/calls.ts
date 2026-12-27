@@ -233,6 +233,7 @@ function stopIncoming(missed: boolean) {
   if (restoreBrightness != null && restoreBrightness >= 0) void safeNative(() => PortalNative.setBrightness({ level: restoreBrightness! }), { system: false });
   else void safeNative(() => PortalNative.setBrightness({ level: -1 }), { system: false });
   restoreVolume = restoreBrightness = null;
+  if (missed && inc && inc.source === "web") void hub.webCallStatus(inc.callId, "missed").catch(() => {});
   setState({ incoming: null, missedCall: missed && inc ? { contact: inc.contact, at: Date.now() } : getState().missedCall });
 }
 
@@ -453,8 +454,9 @@ export async function startLookIn(ev: { callId?: string; from?: string; roomUrl?
   setState({ nightWokenUntil: Date.now() + 10 * 60000, reminderAlert: null });
   await safeNative(() => PortalNative.wakeScreen({ seconds: 90 }), undefined);
   void playChime();
-  setState({ call: { ...newCall(contact, "in", true, ev.callId), lookIn: true, roomUrl: ev.roomUrl, phase: "active", startedAt: Date.now() } });
+  setState({ call: { ...newCall(contact, "in", true, ev.callId), lookIn: true, phase: "connecting" } });
   await enterCallMode();
+  patchCall({ roomUrl: ev.roomUrl, phase: "active", startedAt: Date.now() });
 }
 
 /** Mock mode only: show canned streams without a real peer connection. */

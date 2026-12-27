@@ -1,10 +1,11 @@
 // Hub client (docs/CONTRACT.md §1 "Device"). Mock mode replaces `hub` with an in-memory fake.
-import type { AssistantResponse, DeviceState, FeedItem } from "../types";
+import type { AssistantResponse, DeviceState, FeedItem, HubEvent } from "../types";
 import type { LiveSession } from "./live";
 import { getState } from "./store";
 
 export interface HubApi {
   getState(): Promise<DeviceState>;
+  getEvents(): Promise<{ events: HubEvent[] }>;
   getFeed(limit?: number): Promise<{ items: FeedItem[] }>;
   assistant(form: FormData): Promise<AssistantResponse>;
   /** Hybrid live voice: one-use Gemini token + session setup (404 when the home has no Gemini key). */
@@ -52,6 +53,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 1500
 
 export const httpHub: HubApi = {
   getState: () => request<DeviceState>("/api/device/state"),
+  getEvents: () => request<{ events: HubEvent[] }>("/api/device/events", {}, 8000),
   getFeed: (limit = 500) => request<{ items: FeedItem[] }>(`/api/device/feed?limit=${limit}`, {}, 30000),
   assistant: (form) => request<AssistantResponse>("/api/device/assistant", { method: "POST", body: form }, 45000),
   live: (context) => request<LiveSession>("/api/device/live", { method: "POST", body: JSON.stringify(context ?? {}) }, 10000),

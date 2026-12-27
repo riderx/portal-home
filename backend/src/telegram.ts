@@ -188,18 +188,23 @@ export async function translate(env: Env, text: string, to: string): Promise<str
   }
 }
 
-export async function sendTelegram(env: Env, chatId: string, text: string, button?: { text: string; url: string }) {
+export async function sendTelegram(env: Env, chatId: string, text: string, button?: { text: string; url?: string; webAppUrl?: string }) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   const lang = await chatLang(env, chatId).catch(() => null);
   if (lang && lang !== "fr") {
     text = await translate(env, text, lang);
     if (button) button = { ...button, text: await translate(env, button.text, lang) };
   }
+  const inlineBtn = button
+    ? button.webAppUrl && !String(chatId).startsWith("-")
+      ? { text: button.text, web_app: { url: button.webAppUrl } }
+      : { text: button.text, url: button.webAppUrl || button.url }
+    : null;
   const res = await api(env, "sendMessage", {
     chat_id: chatId,
     text,
     disable_web_page_preview: true,
-    ...(button ? { reply_markup: { inline_keyboard: [[{ text: button.text, url: button.url }]] } } : {}),
+    ...(inlineBtn ? { reply_markup: { inline_keyboard: [[inlineBtn]] } } : {}),
   });
   if (!res.ok) console.error("telegram sendMessage failed", res.status, await res.text());
 }
@@ -447,8 +452,9 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   }
   if (text === "/call") {
     const call = await createIncomingCall(env, origin, contact.name);
-    if ("joining" in call && call.joining) return reply(`📞 Un appel est en cours (${call.joining.join(", ")}). Rejoignez-le ici : ${call.familyUrl}`);
-    return reply(`📞 Ça sonne chez ${s.grandpaName}… Rejoignez l'appel ici : ${call.familyUrl}`);
+    if ("joining" in call && call.joining)
+      return sendTelegram(env, chatId, `📞 Un appel est en cours (${call.joining.join(", ")}). Touchez le bouton pour le rejoindre.`, { text: "📹 Rejoindre l'appel", webAppUrl: call.familyUrl });
+    return sendTelegram(env, chatId, `📞 Ça sonne chez ${s.grandpaName}… Touchez le bouton pour rejoindre l'appel vidéo.`, { text: "📹 Rejoindre l'appel", webAppUrl: call.familyUrl });
   }
   if (text.startsWith("/remind")) {
     const m = text.match(/^\/remind\s+(\d{1,2}):(\d{2})\s+(.+)$/);

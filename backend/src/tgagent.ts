@@ -172,7 +172,11 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
     }
     case "call_grandpa": {
       const c = await createIncomingCall(env, origin, me.name);
-      buttons.push({ text: "📹 Rejoindre l'appel", url: c.familyUrl });
+      buttons.push(
+        !me.chatId.startsWith("-")
+          ? { text: "📹 Rejoindre l'appel", web_app: { url: c.familyUrl } }
+          : { text: "📹 Rejoindre l'appel", url: c.familyUrl },
+      );
       return "joining" in c && c.joining ? `a call is already going on with ${c.joining.join(", ")}; join button attached` : "ringing on the Portal; join button attached";
     }
     case "add_reminder": {
@@ -314,7 +318,8 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
     case "look_at_camera": {
       try {
         const c = await createLookIn(env, origin, me.name);
-        buttons.push({ text: c.busy ? "📹 Rejoindre l'appel en cours" : "👁 Voir la caméra", url: c.familyUrl });
+        const label = c.busy ? "📹 Rejoindre l'appel en cours" : "👁 Voir la caméra";
+        buttons.push(!me.chatId.startsWith("-") ? { text: label, web_app: { url: c.familyUrl } } : { text: label, url: c.familyUrl });
         return c.busy ? `A call is going on (${c.busy.join(", ")}): the button joins it.` : "Camera ready: the button opens it (valid now; the Portal shows who is looking).";
       } catch (e) {
         return `Not possible: ${(e as Error).message}`;

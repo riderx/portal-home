@@ -21,7 +21,9 @@ import type { FeedItem, Settings } from "../types";
 const K_HANDLED = "ph.events.handled.v1";
 let handled: Record<string, number> = loadJSON(K_HANDLED) || {};
 let pollTimer: number | null = null;
+let eventTimer: number | null = null;
 let hbTimer: number | null = null;
+let pollingEvents = false;
 let fetchingFeed = false;
 let failures = 0;
 
@@ -275,9 +277,24 @@ export async function heartbeat() {
   }
 }
 
+async function pollEvents() {
+  const p = getState().provisioning;
+  if (!p.hubUrl || !p.deviceToken || pollingEvents) return;
+  pollingEvents = true;
+  try {
+    const r = await hub.getEvents();
+    if (r.events?.length) void handleEvents(r.events);
+  } catch {
+    /* ignore older hubs (404) or transient blips; refreshState tracks online/offline */
+  } finally {
+    pollingEvents = false;
+  }
+}
+
 export function startSync() {
   void refreshState();
   if (pollTimer == null) pollTimer = window.setInterval(() => void refreshState(), 30000);
+  if (eventTimer == null) eventTimer = window.setInterval(() => void pollEvents(), 5000);
   if (hbTimer == null) {
     window.setTimeout(() => void heartbeat(), 8000);
     hbTimer = window.setInterval(() => void heartbeat(), 5 * 60000);

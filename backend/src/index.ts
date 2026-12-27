@@ -5,12 +5,12 @@ import { createReport, supportSecret, watchLogs } from "./support";
 import { handleTgApp, previewInitData } from "./tgapp";
 import { tgAppPage } from "./pages/tgapp";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
-import { CallRoom, callMissed, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
-import { callPage } from "./pages/call";
+import { CallRoom, callMissed, checkRoom, createIncomingCall, createOutgoingCall, iceServers, setCallStatus } from "./calls";
+import { callPage, expiredCallPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
 import { addReminder, deleteReminder, listReminders, pruneOnceReminders } from "./reminders";
-import { familyInvite, handleTelegram, setupBot } from "./telegram";
+import { botUsername, familyInvite, handleTelegram, setupBot } from "./telegram";
 import { allHomeIds, deviceTokenFor, envForHomeId, HomeStore, resolveEnv, setAnthropicKey, signup } from "./homes";
 import { landingPage } from "./pages/landing";
 import { signupPage } from "./pages/signup";
@@ -104,8 +104,34 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
   }
   if (m === "GET" && path === "/api/ice") return json({ iceServers: await iceServers(env) });
 
-  if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
-  if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) return html(callPage(p[1]));
+  if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) {
+    const chk = await checkRoom(env, p[1]);
+    if (!chk.ok) return new Response("call expired", { status: 410 });
+    return env.CALL_ROOM.get(env.CALL_ROOM.idFromName(p[1])).fetch(req);
+  }
+  if (m === "GET" && (p = path.match(/^\/call\/(room_[\w-]+)$/))) {
+    const role = url.searchParams.get("role") === "grandpa" ? "grandpa" : "family";
+    const look = url.searchParams.get("look") === "1";
+    const fromTg = url.searchParams.get("from") === "tg";
+    const noCache = { "cache-control": "no-store, no-cache, must-revalidate" };
+    const chk = await checkRoom(env, p[1]);
+    const bot = await botUsername(env);
+    const grandpaName = settings(env).grandpaName;
+    if (!chk.ok) {
+      return html(
+        expiredCallPage({
+          reason: chk.reason,
+          grandpaName,
+          isLookIn: look || !!chk.isLookIn,
+          botUsername: bot,
+          fromTg,
+          isGrandpa: role === "grandpa",
+        }),
+        noCache,
+      );
+    }
+    return html(callPage(p[1], { grandpaName, botUsername: bot, isGrandpa: role === "grandpa" }), noCache);
+  }
   if (m === "POST" && (p = path.match(/^\/call\/(room_[\w-]+)\/missed$/))) {
     await callMissed(env, p[1]);
     return json({ ok: true });
@@ -270,6 +296,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     if (m === "POST" && path === "/api/device/agent") return agentPoll(req, env);
     if (m === "POST" && path === "/api/device/agent/result") return agentResult(req, env);
     if (m === "GET" && path === "/api/device/state") return json(await deviceState(env, origin));
+    if (m === "GET" && path === "/api/device/events") {
+      const { results } = await env.DB.prepare("SELECT id,type,payload,created_at FROM events WHERE acked=0 AND created_at > ?1 ORDER BY created_at")
+        .bind(Date.now() - 120_000)
+        .all<{ id: string; type: string; payload: string; created_at: number }>();
+      return json({ events: results.map((e) => ({ id: e.id, type: e.type, createdAt: e.created_at, ...JSON.parse(e.payload) })) });
+    }
     if (m === "GET" && path === "/api/device/feed")
       return json({ items: await feedItems(env, origin, Number(url.searchParams.get("limit") ?? 500)) });
     if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, origin));

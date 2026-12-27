@@ -4,22 +4,62 @@ import { settings } from "./env";
 import { sendTelegram } from "./telegram";
 import { HttpError, newId } from "./util";
 
-const roomUrl = (origin: string, room: string, name: string, role: "grandpa" | "family", callee?: string, look = false) =>
-  `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}${callee ? `&callee=${encodeURIComponent(callee)}` : ""}${look ? "&look=1" : ""}`;
+const roomUrl = (env: Env, origin: string, room: string, name: string, role: "grandpa" | "family", callee?: string, look = false) =>
+  `${origin}/call/${room}?name=${encodeURIComponent(name)}&role=${role}${callee ? `&callee=${encodeURIComponent(callee)}` : ""}${look ? "&look=1" : ""}${env.HOME_ID ? `&h=${encodeURIComponent(env.HOME_ID)}` : ""}`;
 
-/** The call going on right now (someone is in its room), if any: lets more people join it (group call). */
+export interface RoomCount {
+  count: number;
+  grandpaIn: boolean;
+  names: string[];
+  grandpaJoined: boolean;
+  grandpaLeftAt: number | null;
+  everConnected: boolean;
+}
+
+export type RoomCheck =
+  | { ok: true; callId: string; direction: string; isLookIn: boolean; grandpaIn: boolean; count: number }
+  | { ok: false; reason: "not_found" | "ended" | "declined" | "missed" | "expired"; contactName?: string | null; isLookIn?: boolean };
+
+/** The call going on right now (the Portal itself is in its room), if any: lets more people join it (group call). */
 export async function activeCall(env: Env): Promise<{ callId: string; room: string; grandpaIn: boolean; names: string[] } | null> {
   const { results } = await env.DB.prepare(
-    "SELECT id,room FROM calls WHERE status IN ('ringing','answered') AND created_at > ?1 ORDER BY created_at DESC LIMIT 3",
+    "SELECT id,room FROM calls WHERE status IN ('ringing','answered') AND created_at > ?1 ORDER BY created_at DESC LIMIT 5",
   )
     .bind(Date.now() - 3 * 3600_000)
     .all<{ id: string; room: string }>();
   for (const c of results) {
     const r = await env.CALL_ROOM.get(env.CALL_ROOM.idFromName(c.room)).fetch(`https://room/${c.room}/count`);
-    const j = (await r.json()) as { count: number; grandpaIn: boolean; names: string[] };
-    if (j.count > 0) return { callId: c.id, room: c.room, grandpaIn: j.grandpaIn, names: j.names };
+    const j = (await r.json()) as RoomCount;
+    if (j.grandpaIn && j.count > 0) return { callId: c.id, room: c.room, grandpaIn: j.grandpaIn, names: j.names };
   }
   return null;
+}
+
+/** Check whether a call room can still be opened/joined. Marks stale rooms ended/missed lazily. */
+export async function checkRoom(env: Env, room: string): Promise<RoomCheck> {
+  const call = await env.DB.prepare("SELECT id,direction,contact_name,status,created_at FROM calls WHERE room=?1 ORDER BY created_at DESC LIMIT 1")
+    .bind(room)
+    .first<{ id: string; direction: string; contact_name: string | null; status: string; created_at: number }>();
+  if (!call) return { ok: false, reason: "not_found" };
+  const isLookIn = (call.contact_name ?? "").startsWith("👁");
+  if (call.status === "ended" || call.status === "declined" || call.status === "missed") {
+    return { ok: false, reason: call.status, contactName: call.contact_name, isLookIn };
+  }
+  const r = await env.CALL_ROOM.get(env.CALL_ROOM.idFromName(room)).fetch(`https://room/${room}/count`);
+  const j = (await r.json()) as RoomCount;
+  if (j.grandpaIn) return { ok: true, callId: call.id, direction: call.direction, isLookIn, grandpaIn: true, count: j.count };
+  if (j.grandpaJoined && !j.grandpaIn) {
+    await env.DB.prepare("UPDATE calls SET status='ended' WHERE id=?1 AND status IN ('ringing','answered')").bind(call.id).run();
+    return { ok: false, reason: "ended", contactName: call.contact_name, isLookIn };
+  }
+  const age = Date.now() - call.created_at;
+  const maxWindow = call.direction === "outgoing" ? 75_000 : isLookIn ? 90_000 : 120_000;
+  if (age > maxWindow) {
+    const next = call.direction === "incoming" && !isLookIn ? "missed" : "ended";
+    await env.DB.prepare("UPDATE calls SET status=?1 WHERE id=?2 AND status IN ('ringing','answered')").bind(next, call.id).run();
+    return { ok: false, reason: "expired", contactName: call.contact_name, isLookIn };
+  }
+  return { ok: true, callId: call.id, direction: call.direction, isLookIn, grandpaIn: false, count: j.count };
 }
 
 /**
@@ -57,11 +97,11 @@ export async function createOutgoingCall(env: Env, origin: string, contactId: st
         env,
         c.telegram_chat_id!,
         `📞 ${s.grandpaName} vous appelle${group ? " (appel de groupe)" : ""} ! Touchez le bouton pour rejoindre l'appel vidéo.`,
-        { text: "📹 Rejoindre l'appel", url: roomUrl(origin, room, c.name, "family") },
+        { text: "📹 Rejoindre l'appel", webAppUrl: roomUrl(env, origin, room, c.name, "family") },
       ),
     ),
   );
-  return { callId, contactName, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa", contactName), joinedLive: !!live && live.grandpaIn };
+  return { callId, contactName, roomUrl: roomUrl(env, origin, room, s.grandpaName, "grandpa", contactName), joinedLive: !!live && live.grandpaIn };
 }
 
 /** Nobody answered grandpa's call (reported by his call page after 60 s): tell them they missed it. */
@@ -89,10 +129,10 @@ export async function callMissed(env: Env, room: string) {
 export async function createIncomingCall(env: Env, origin: string, fromName: string) {
   const s = settings(env);
   const live = await activeCall(env).catch(() => null);
-  if (live) return { callId: live.callId, familyUrl: roomUrl(origin, live.room, fromName, "family"), joining: live.names };
+  if (live) return { callId: live.callId, familyUrl: roomUrl(env, origin, live.room, fromName, "family"), joining: live.names };
   const room = newId("room");
   const callId = newId("call");
-  const grandpaUrl = roomUrl(origin, room, s.grandpaName, "grandpa");
+  const grandpaUrl = roomUrl(env, origin, room, s.grandpaName, "grandpa");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO calls(id,room,direction,contact_name,status,created_at) VALUES(?1,?2,'incoming',?3,'ringing',?4)").bind(
       callId,
@@ -106,7 +146,7 @@ export async function createIncomingCall(env: Env, origin: string, fromName: str
       Date.now(),
     ),
   ]);
-  return { callId, familyUrl: roomUrl(origin, room, fromName, "family") };
+  return { callId, familyUrl: roomUrl(env, origin, room, fromName, "family") };
 }
 
 /**
@@ -122,7 +162,7 @@ export async function createLookIn(env: Env, origin: string, fromName: string) {
   const seen = hb ? Number((JSON.parse(hb.value) as { at?: number }).at ?? 0) : 0;
   if (seen && Date.now() - seen > 12 * 60_000) throw new HttpError(503, `Le Portal de ${s.grandpaName} ne répond pas (hors ligne depuis ${Math.round((Date.now() - seen) / 60_000)} min).`);
   const live = await activeCall(env).catch(() => null);
-  if (live) return { callId: live.callId, familyUrl: roomUrl(origin, live.room, fromName, "family"), busy: live.names };
+  if (live) return { callId: live.callId, familyUrl: roomUrl(env, origin, live.room, fromName, "family"), busy: live.names };
   const room = newId("room");
   const callId = newId("call");
   const now = Date.now();
@@ -130,16 +170,16 @@ export async function createLookIn(env: Env, origin: string, fromName: string) {
     env.DB.prepare("INSERT INTO calls(id,room,direction,contact_name,status,created_at) VALUES(?1,?2,'incoming',?3,'answered',?4)").bind(callId, room, `👁 ${fromName}`, now),
     env.DB.prepare("INSERT INTO events(id,type,payload,created_at) VALUES(?1,'look_in',?2,?3)").bind(
       newId("ev"),
-      JSON.stringify({ callId, from: fromName, roomUrl: roomUrl(origin, room, s.grandpaName, "grandpa") }),
+      JSON.stringify({ callId, from: fromName, roomUrl: roomUrl(env, origin, room, s.grandpaName, "grandpa") }),
       now,
     ),
     env.DB.prepare("INSERT INTO alerts(id,level,text,created_at) VALUES(?1,'info',?2,?3)").bind(newId("al"), `${fromName} a regardé la caméra du Portal à distance.`, now),
   ]);
-  return { callId, familyUrl: roomUrl(origin, room, fromName, "family", undefined, true), busy: null };
+  return { callId, familyUrl: roomUrl(env, origin, room, fromName, "family", undefined, true), busy: null };
 }
 
 export async function setCallStatus(env: Env, callId: string, status: string) {
-  if (!["answered", "declined", "ended"].includes(status)) throw new HttpError(400, "bad status");
+  if (!["answered", "declined", "ended", "missed"].includes(status)) throw new HttpError(400, "bad status");
   await env.DB.prepare("UPDATE calls SET status=?1 WHERE id=?2").bind(status, callId).run();
 }
 
@@ -184,7 +224,19 @@ export class CallRoom extends DurableObject<Env> {
     const url = new URL(req.url);
     if (url.pathname.endsWith("/count")) {
       const people = this.ctx.getWebSockets().map((w) => w.deserializeAttachment() as { name: string; role: string });
-      return Response.json({ count: people.length, grandpaIn: people.some((p) => p.role === "grandpa"), names: people.map((p) => p.name) });
+      const [grandpaJoined, grandpaLeftAt, everConnected] = await Promise.all([
+        this.ctx.storage.get<boolean>("grandpaJoined"),
+        this.ctx.storage.get<number>("grandpaLeftAt"),
+        this.ctx.storage.get<boolean>("everConnected"),
+      ]);
+      return Response.json({
+        count: people.length,
+        grandpaIn: people.some((p) => p.role === "grandpa"),
+        names: people.map((p) => p.name),
+        grandpaJoined: !!grandpaJoined,
+        grandpaLeftAt: grandpaLeftAt ?? null,
+        everConnected: !!everConnected,
+      });
     }
     if (req.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
     const existing = this.ctx.getWebSockets();
@@ -192,12 +244,21 @@ export class CallRoom extends DurableObject<Env> {
     const id = crypto.randomUUID().slice(0, 8);
     const name = (url.searchParams.get("name") || "").slice(0, 40);
     const role = url.searchParams.get("role") === "grandpa" ? "grandpa" : "family";
+    if (role === "grandpa") {
+      await this.ctx.storage.put("grandpaJoined", true);
+      await this.ctx.storage.delete("grandpaLeftAt");
+    }
+    if (existing.length + 1 >= 2) await this.ctx.storage.put("everConnected", true);
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ id, name, role });
     const peers = existing.map((w) => w.deserializeAttachment() as { id: string; name: string });
     pair[1].send(JSON.stringify({ type: "welcome", id, peers }));
-    for (const ws of existing) ws.send(JSON.stringify({ type: "peer-joined", id, name }));
+    for (const ws of existing) {
+      try {
+        ws.send(JSON.stringify({ type: "peer-joined", id, name }));
+      } catch {}
+    }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -214,12 +275,33 @@ export class CallRoom extends DurableObject<Env> {
     for (const other of this.ctx.getWebSockets()) {
       if (other === ws) continue;
       if (m.to && (other.deserializeAttachment() as { id: string }).id !== m.to) continue;
-      other.send(out);
+      try {
+        other.send(out);
+      } catch {}
+    }
+  }
+
+  private async handleDisconnect(ws: WebSocket) {
+    const me = ws.deserializeAttachment() as { id: string; role?: string } | null;
+    let grandpaStillIn = false;
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === ws) continue;
+      const att = other.deserializeAttachment() as { id: string; role?: string } | null;
+      if (att?.role === "grandpa") grandpaStillIn = true;
+      try {
+        other.send(JSON.stringify({ type: "peer-left", id: me?.id }));
+      } catch {}
+    }
+    if (me?.role === "grandpa" && !grandpaStillIn) {
+      await this.ctx.storage.put("grandpaLeftAt", Date.now());
     }
   }
 
   async webSocketClose(ws: WebSocket) {
-    const me = ws.deserializeAttachment() as { id: string } | null;
-    for (const other of this.ctx.getWebSockets()) if (other !== ws) other.send(JSON.stringify({ type: "peer-left", id: me?.id }));
+    await this.handleDisconnect(ws);
+  }
+
+  async webSocketError(ws: WebSocket) {
+    await this.handleDisconnect(ws);
   }
 }

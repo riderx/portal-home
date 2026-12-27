@@ -135,6 +135,9 @@ const mockHub: HubApi = {
   async getState() {
     return mockState();
   },
+  async getEvents() {
+    return { events: [] };
+  },
   async getFeed() {
     return { items: feed };
   },

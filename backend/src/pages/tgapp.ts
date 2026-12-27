@@ -224,12 +224,11 @@ async function load() {
 }
 $("callBtn").onclick = async () => {
   $("callBtn").textContent = t.calling;
-  try { const d = await api("/api/tg/call", { method: "POST", body: "{}" }); if (tg) tg.openLink(d.url); else location.href = d.url; }
-  catch (e) { alert(e.message); }
-  setTimeout(render, 3000);
+  try { const d = await api("/api/tg/call", { method: "POST", body: "{}" }); location.href = d.url + (d.url.includes("?") ? "&" : "?") + "from=tg"; }
+  catch (e) { alert(e.message); setTimeout(render, 500); }
 };
 $("lookBtn").onclick = async () => {
-  const go = () => api("/api/tg/look", { method: "POST", body: "{}" }).then((d) => { say("lookMsg", ""); if (tg) tg.openLink(d.url); else location.href = d.url; }).catch((e) => say("lookMsg", e.message));
+  const go = () => api("/api/tg/look", { method: "POST", body: "{}" }).then((d) => { say("lookMsg", ""); location.href = d.url + (d.url.includes("?") ? "&" : "?") + "from=tg"; }).catch((e) => say("lookMsg", e.message));
   const ask = t.lookConfirm(me.grandpaName);
   say("lookMsg", t.lookOpening);
   if (tg && tg.showConfirm) tg.showConfirm(ask, (ok) => (ok ? go() : say("lookMsg", "")));

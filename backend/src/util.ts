@@ -12,8 +12,8 @@ export const corsHeaders = {
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
 };
 
-export const html = (body: string) =>
-  new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+export const html = (body: string, headers: HeadersInit = {}) =>
+  new Response(body, { headers: { "content-type": "text/html; charset=utf-8", ...headers } });
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
