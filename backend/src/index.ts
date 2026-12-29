@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { googleConnect, googleDisconnect, googleForDevice, googleStartUrl, googleStateHome, googleStatus, googleSync } from "./gaccount";
-import { createReport, reportAutoFailure, supportSecret, watchLogs } from "./support";
+import { createReport, getReport, listReports, markReportHandled, reportAutoFailure, supportSecret, watchLogs } from "./support";
 import { handleTgApp, previewInitData } from "./tgapp";
 import { tgAppPage } from "./pages/tgapp";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
@@ -281,7 +281,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     if (m === "GET" && path === "/api/admin/google") return json(await googleStatus(env));
     if (m === "GET" && path === "/api/admin/tg-initdata") return json({ initData: await previewInitData(base, url.searchParams.get("chat") ?? "") });
     if (m === "POST" && path === "/api/admin/report") {
-      const { summary, test, kind } = (await req.json().catch(() => ({}))) as { summary?: string; test?: boolean; kind?: "bug" | "feature" };
+      const { summary, test, kind, webhookOnly } = (await req.json().catch(() => ({}))) as { summary?: string; test?: boolean; kind?: "bug" | "feature"; webhookOnly?: boolean };
       if (!test && !String(summary ?? "").trim()) throw new HttpError(400, "Décrivez le problème.");
       return json(
         await createReport(
@@ -289,9 +289,28 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
           origin,
           test ? "test" : "dashboard",
           test ? "Test d'envoi des signalements (tout va bien)." : String(summary),
-          test ? { kind: "test" } : { kind: kind === "feature" ? "feature" : "bug" },
+          test ? { kind: "test", webhookOnly: !!webhookOnly } : { kind: kind === "feature" ? "feature" : "bug" },
         ),
       );
+    }
+    if (m === "GET" && path === "/api/admin/reports") {
+      return json({ reports: await listReports(env, { unhandledOnly: url.searchParams.get("unhandled") === "1" }) });
+    }
+    if (m === "GET" && path === "/api/admin/reports/latest") {
+      const list = await listReports(env, { unhandledOnly: url.searchParams.get("unhandled") === "1" });
+      if (!list.length) throw new HttpError(404, "no reports yet");
+      const full = await getReport(env, origin, list[0].id);
+      if (!full) throw new HttpError(404, "not found");
+      return json(full);
+    }
+    if (m === "GET" && (p = path.match(/^\/api\/admin\/reports\/(bug_[\w-]+)$/))) {
+      const full = await getReport(env, origin, p[1]);
+      if (!full) throw new HttpError(404, "not found");
+      return json(full);
+    }
+    if (m === "POST" && (p = path.match(/^\/api\/admin\/reports\/(bug_[\w-]+)\/handled$/))) {
+      const { note } = (await req.json().catch(() => ({}))) as { note?: string };
+      return json(await markReportHandled(env, p[1], note));
     }
     if (m === "GET" && path === "/api/admin/support") {
       const s = settings(env) as unknown as { supportChatIds?: string[]; supportWebhookUrl?: string };

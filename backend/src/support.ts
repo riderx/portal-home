@@ -21,6 +21,21 @@ export interface ReportOpts {
   kind?: ReportKind;
   dedupeKey?: string | null;
   extra?: Record<string, unknown> | null;
+  webhookOnly?: boolean;
+}
+
+export interface ReportIndexItem {
+  id: string;
+  createdAt: string;
+  source: ReportSource;
+  kind: ReportKind;
+  summary: string;
+  reporter: string | null;
+  reporterChatId: string | null;
+  reportUrl: string;
+  screenshotUrl: string | null;
+  handledAt?: string | null;
+  handledNote?: string | null;
 }
 
 const COOLDOWN_MS = 6 * 3600_000;
@@ -100,17 +115,70 @@ export async function createReport(env: Env, origin: string, src: ReportSource, 
   };
   await env.PHOTOS.put(`reports/${id}.json`, JSON.stringify(report, null, 2), { httpMetadata: { contentType: "application/json" } });
   const reportUrl = await signedUrl(env, origin, `/r/${id}.json`);
+  const prev = ((await kv(env, "recentReports")) ?? []) as ReportIndexItem[];
+  const entry: ReportIndexItem = {
+    id,
+    createdAt: report.createdAt,
+    source: src,
+    kind,
+    summary: report.summary,
+    reporter: report.reporter,
+    reporterChatId: report.reporterChatId,
+    reportUrl,
+    screenshotUrl,
+  };
+  const next = [entry, ...prev.filter((x) => x.id !== id)].slice(0, 50);
+  await env.DB.prepare("INSERT INTO kv(key,value) VALUES('recentReports',?1) ON CONFLICT(key) DO UPDATE SET value=?1")
+    .bind(JSON.stringify(next))
+    .run();
   const alertPrefix = kind === "feature" ? "Demande de fonctionnalité" : "Problème signalé";
   await env.DB.prepare("INSERT INTO alerts(id,level,text,created_at) VALUES(?1,?2,?3,?4)")
-    .bind(newId("al"), kind === "feature" ? "info" : "concern", `${alertPrefix} (${src}) : ${summary.slice(0, 300)}`, now)
+    .bind(newId("al"), kind === "feature" || kind === "test" ? "info" : "concern", `${alertPrefix} (${src}) : ${summary.slice(0, 300)}`, now)
     .run();
-  const delivered = await deliver(env, { ...report, reportUrl });
+  const delivered = await deliver(env, { ...report, reportUrl }, { webhookOnly: o.webhookOnly });
   return { id, reportUrl, delivered };
+}
+
+export async function listReports(env: Env, opts?: { unhandledOnly?: boolean }): Promise<ReportIndexItem[]> {
+  const list = ((await kv(env, "recentReports")) ?? []) as ReportIndexItem[];
+  return opts?.unhandledOnly ? list.filter((r) => !r.handledAt) : list;
+}
+
+export async function getReport(env: Env, origin: string, id: string) {
+  const obj = await env.PHOTOS.get(`reports/${id}.json`);
+  if (!obj) return null;
+  const parsed = (await obj.json()) as Record<string, unknown>;
+  const idx = (await listReports(env)).find((r) => r.id === id);
+  return {
+    ...parsed,
+    reportUrl: await signedUrl(env, origin, `/r/${id}.json`),
+    handledAt: idx?.handledAt ?? null,
+    handledNote: idx?.handledNote ?? null,
+  };
+}
+
+export async function markReportHandled(env: Env, id: string, note?: string) {
+  const list = await listReports(env);
+  let found = false;
+  const now = new Date().toISOString();
+  const cleanNote = note ? String(note).slice(0, 500) : null;
+  const next = list.map((r) => {
+    if (r.id !== id) return r;
+    found = true;
+    return { ...r, handledAt: now, handledNote: cleanNote };
+  });
+  if (found) {
+    await env.DB.prepare("INSERT INTO kv(key,value) VALUES('recentReports',?1) ON CONFLICT(key) DO UPDATE SET value=?1")
+      .bind(JSON.stringify(next))
+      .run();
+  }
+  return { ok: true, found };
 }
 
 async function deliver(
   env: Env,
   r: { id: string; source: string; kind: ReportKind; summary: string; versions: any; reportUrl: string; screenshotUrl: string | null } & Record<string, unknown>,
+  opts?: { webhookOnly?: boolean },
 ) {
   const s = settings(env) as unknown as { supportChatIds?: string[]; supportWebhookUrl?: string; grandpaName: string };
   const out: string[] = [];
@@ -120,12 +188,14 @@ async function deliver(
     `${head} sur le Portal de ${s.grandpaName} (${label[r.source] ?? r.source})\n${r.summary}\n\n` +
     `App ${r.versions?.app?.bundle ?? "?"} · APK ${r.versions?.app?.apk ?? "?"}\nRapport technique : ${r.reportUrl}` +
     (r.screenshotUrl ? `\nCapture : ${r.screenshotUrl}` : "");
-  for (const chat of s.supportChatIds ?? []) {
-    try {
-      await sendTelegram(env, chat, msg);
-      out.push(`telegram:${chat}`);
-    } catch (e) {
-      console.error("support telegram", e);
+  if (!opts?.webhookOnly) {
+    for (const chat of s.supportChatIds ?? []) {
+      try {
+        await sendTelegram(env, chat, msg);
+        out.push(`telegram:${chat}`);
+      } catch (e) {
+        console.error("support telegram", e);
+      }
     }
   }
   if (s.supportWebhookUrl) {
