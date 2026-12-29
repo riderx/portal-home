@@ -3,7 +3,7 @@ import { refreshSettings, settings } from "./env";
 import { envForHomeId, homeIdForJoinCode } from "./homes";
 import { createIncomingCall } from "./calls";
 import { storeNote, storePhoto } from "./photos";
-import { createReport, toggleSupportChat } from "./support";
+import { createReport, reportAutoFailure, toggleSupportChat } from "./support";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { HttpError, newId, safeEqual } from "./util";
 import { claude, FALLBACK_BETA, langName, MODEL } from "./ai";
@@ -302,7 +302,10 @@ export async function handleTelegram(req: Request, env: Env, ctx: ExecutionConte
   ctx.waitUntil(
     homeEnvForChat(env, msg)
       .then((henv) => processMessage(henv, ctx, origin, msg))
-      .catch((e) => console.error("telegram", e)),
+      .catch((e) => {
+        console.error("telegram", e);
+        reportAutoFailure(env, ctx, origin, `telegram:${String(e).slice(0, 80)}`, `Erreur bot Telegram : ${String(e).slice(0, 300)}`, { error: String(e).slice(0, 1000) });
+      }),
   );
   return new Response("ok");
 }
@@ -486,8 +489,14 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
   if (text.startsWith("/bug")) {
     const what = text.replace(/^\/bug(@\w+)?\s*/, "").trim();
     if (!what) return reply("Décrivez le problème après /bug, par exemple : /bug la météo ne s'affiche plus");
-    const r = await createReport(env, origin, "telegram", what, contact.name);
-    return reply(`🐞 Merci, le problème est transmis${r.delivered.length ? "" : " (aucun responsable technique inscrit : envoyez /support pour le devenir)"}.`);
+    const r = await createReport(env, origin, "telegram", what, { reporter: contact.name, reporterChatId: chatId, kind: "bug" });
+    return reply(`🐞 Merci, le problème est transmis au système de correction automatique${r.delivered.length ? "" : " (aucun responsable technique inscrit : envoyez /support pour le devenir)"}.`);
+  }
+  if (/^\/(feature|idee|id[eé]e|suggestion)\b/i.test(text)) {
+    const what = text.replace(/^\/(feature|idee|id[eé]e|suggestion)(@\w+)?\s*/i, "").trim();
+    if (!what) return reply("Décrivez votre idée après /idee, par exemple : /idee ajouter un bouton pour la météo");
+    const r = await createReport(env, origin, "telegram", what, { reporter: contact.name, reporterChatId: chatId, kind: "feature" });
+    return reply(`💡 Merci, votre idée est transmise au système d'amélioration automatique${r.delivered.length ? "" : " (aucun responsable technique inscrit : envoyez /support pour le devenir)"}.`);
   }
   if (text.startsWith("/support")) {
     const on = await toggleSupportChat(env, chatId);
@@ -497,10 +506,10 @@ async function processMessage(env: Env, ctx: ExecutionContext, origin: string, m
         : "Vous ne recevrez plus les signalements techniques.",
     );
   }
-  if (text.startsWith("/")) return reply("Commandes : /profil (photo, nom, lien), /call (appeler), /bug texte (signaler un problème), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
+  if (text.startsWith("/")) return reply("Commandes : /profil (photo, nom, lien), /call (appeler), /bug texte (signaler un problème), /idee texte (proposer une fonctionnalité), /remind 08:00 texte (rappel), /reminders (liste), /forget <numéro> (supprimer un rappel). Envoyez une photo ou un texte pour l'afficher sur le Portal.");
   if (text) {
     // Free text → the family assistant (chat, leave a message, settings…). Without AI: shown on the Portal as before.
-    if (await familyChat(env, origin, { id: contact.id, name: contact.name, chatId, tgUserId: msg.from?.id }, text)) return;
+    if (await familyChat(env, ctx, origin, { id: contact.id, name: contact.name, chatId, tgUserId: msg.from?.id }, text)) return;
     const lang = await chatLang(env, chatId);
     const shown = lang && lang !== s.language ? await translate(env, text, s.language) : text;
     await storeNote(env, contact.name, shown, "telegram");

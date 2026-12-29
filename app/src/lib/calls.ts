@@ -470,8 +470,13 @@ export function __setMockStreams(l: MediaStream | null, r: MediaStream | null) {
 // person hangs up or the connection is lost, so the call screen closes by itself (after 8 s).
 if (typeof window !== "undefined") {
   window.addEventListener("message", (ev) => {
-    const d = ev.data as { type?: string } | null;
-    if (!d || d.type !== "portal-call-ended") return;
+    const d = ev.data as { type?: string; message?: string } | null;
+    if (!d) return;
+    if (d.type === "portal-call-error") {
+      logger.error("call iframe error", String(d.message || ""));
+      return;
+    }
+    if (d.type !== "portal-call-ended") return;
     const c = getState().call;
     if (c && c.roomUrl && c.phase !== "ended") {
       if (c.callId) void hub.webCallStatus(c.callId, "ended").catch(() => {});

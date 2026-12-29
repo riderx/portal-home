@@ -112,6 +112,10 @@ export const tgAppPage = () => `<!doctype html>
 
   <h2 id="hBug"></h2>
   <div class="card">
+    <select id="bugKind" aria-label="Type">
+      <option value="bug"></option>
+      <option value="feature"></option>
+    </select>
     <textarea id="bugIn" rows="3"></textarea>
     <button class="secondary" id="bugBtn"></button>
     <div class="switch" style="margin-top:12px"><span id="lSupport"></span><input type="checkbox" id="supportIn"></div>
@@ -124,14 +128,30 @@ if (tg) { tg.ready(); tg.expand(); }
 const initData = tg ? tg.initData : "";
 const $ = (id) => document.getElementById(id);
 const T = {
-  fr: { family: (n) => "La famille de " + n, you: "(vous)", photos: "Photos", addAlbum: "Ajouter un album Google Photos", albumOk: "Album ajouté ✓ (il apparaît sur le Portal dans quelques minutes)", remove: "Retirer", delPhoto: "Supprimer cette photo du Portal ?", yourPhotos: "Les photos envoyées par la famille (vous pouvez supprimer les vôtres) :", call: (n) => "📹 Appeler " + n + " en vidéo", seen: (n) => n + " vous voit comme ça sur son Portal.", profile: "Mon profil", name: "Mon prénom", rel: (n) => "Mon lien avec " + n + " (fille, petit-fils, voisine…)", save: "Enregistrer", photo: "📷 Changer la photo", tgPhoto: "Photo Telegram", saved: "Enregistré ✓", photoOk: "Photo mise à jour ✓", noTgPhoto: "Pas de photo Telegram visible.", rem: (n) => "Rappels de " + n, remText: "Prendre les comprimés", add: "Ajouter le rappel", daily: "tous les jours", del: "Supprimer", lang: "Langue", bug: "Signaler un problème", bugPh: "Ce qui ne marche pas sur le Portal…", send: "Envoyer", sent: "Merci, c'est transmis ✓", support: "Recevoir les rapports techniques", calling: "Appel en cours…", none: "Aucun rappel.", look: (n) => "👁 Voir la caméra de " + n, lookConfirm: (n) => "Ouvrir la caméra du Portal sans que " + n + " ait à répondre ? Le Portal sonne doucement et affiche votre nom.", lookOpening: "Ouverture de la caméra…", invite: "➕ Inviter quelqu'un", invName: "Son prénom (facultatif)", invRel: (n) => "Son lien avec " + n + " (facultatif)", invSend: "📨 Envoyer l'invitation sur Telegram", invOther: "SMS, WhatsApp…", invQr: "QR code", invQrHint: "Faites scanner ce code avec l'appareil photo de son téléphone.", invCopied: "Lien copié ✓ — collez-le dans un SMS ou WhatsApp.", invNote: "Vous serez prévenu quand la personne aura rejoint." },
-  en: { family: (n) => n + "'s family", you: "(you)", photos: "Photos", addAlbum: "Add a Google Photos album", albumOk: "Album added ✓ (shows on the Portal in a few minutes)", remove: "Remove", delPhoto: "Delete this photo from the Portal?", yourPhotos: "Photos sent by the family (you can delete yours):", call: (n) => "📹 Video call " + n, seen: (n) => n + " sees you like this on the Portal.", profile: "My profile", name: "My first name", rel: (n) => "How " + n + " knows me (daughter, grandson, neighbour…)", save: "Save", photo: "📷 Change photo", tgPhoto: "Telegram photo", saved: "Saved ✓", photoOk: "Photo updated ✓", noTgPhoto: "No visible Telegram photo.", rem: (n) => n + "'s reminders", remText: "Take the pills", add: "Add reminder", daily: "every day", del: "Delete", lang: "Language", bug: "Report a problem", bugPh: "What does not work on the Portal…", send: "Send", sent: "Thanks, sent ✓", support: "Receive technical reports", calling: "Calling…", none: "No reminders.", look: (n) => "👁 Look through " + n + "'s camera", lookConfirm: (n) => "Open the Portal's camera without " + n + " answering? The Portal chimes softly and shows your name.", lookOpening: "Opening the camera…", invite: "➕ Invite someone", invName: "Their first name (optional)", invRel: (n) => "How they know " + n + " (optional)", invSend: "📨 Send the invitation on Telegram", invOther: "SMS, WhatsApp…", invQr: "QR code", invQrHint: "Let them scan this code with their phone's camera.", invCopied: "Link copied ✓ — paste it in an SMS or WhatsApp.", invNote: "You'll be told when they have joined." },
+  fr: { family: (n) => "La famille de " + n, you: "(vous)", photos: "Photos", addAlbum: "Ajouter un album Google Photos", albumOk: "Album ajouté ✓ (il apparaît sur le Portal dans quelques minutes)", remove: "Retirer", delPhoto: "Supprimer cette photo du Portal ?", yourPhotos: "Les photos envoyées par la famille (vous pouvez supprimer les vôtres) :", call: (n) => "📹 Appeler " + n + " en vidéo", seen: (n) => n + " vous voit comme ça sur son Portal.", profile: "Mon profil", name: "Mon prénom", rel: (n) => "Mon lien avec " + n + " (fille, petit-fils, voisine…)", save: "Enregistrer", photo: "📷 Changer la photo", tgPhoto: "Photo Telegram", saved: "Enregistré ✓", photoOk: "Photo mise à jour ✓", noTgPhoto: "Pas de photo Telegram visible.", rem: (n) => "Rappels de " + n, remText: "Prendre les comprimés", add: "Ajouter le rappel", daily: "tous les jours", del: "Supprimer", lang: "Langue", bug: "Signaler un bug / proposer une idée", bugOpt: "🐛 Un problème / bug", featOpt: "✨ Une idée / fonctionnalité", bugPh: "Décrivez le problème ou la fonctionnalité souhaitée…", featPh: "Décrivez la fonctionnalité souhaitée…", send: "Envoyer", sent: "Merci, transmis au système de correction automatique ✓", sentFeat: "Merci, idée transmise au système automatique ✓", support: "Recevoir les rapports techniques", calling: "Appel en cours…", none: "Aucun rappel.", look: (n) => "👁 Voir la caméra de " + n, lookConfirm: (n) => "Ouvrir la caméra du Portal sans que " + n + " ait à répondre ? Le Portal sonne doucement et affiche votre nom.", lookOpening: "Ouverture de la caméra…", invite: "➕ Inviter quelqu'un", invName: "Son prénom (facultatif)", invRel: (n) => "Son lien avec " + n + " (facultatif)", invSend: "📨 Envoyer l'invitation sur Telegram", invOther: "SMS, WhatsApp…", invQr: "QR code", invQrHint: "Faites scanner ce code avec l'appareil photo de son téléphone.", invCopied: "Lien copié ✓ — collez-le dans un SMS ou WhatsApp.", invNote: "Vous serez prévenu quand la personne aura rejoint." },
+  en: { family: (n) => n + "'s family", you: "(you)", photos: "Photos", addAlbum: "Add a Google Photos album", albumOk: "Album added ✓ (shows on the Portal in a few minutes)", remove: "Remove", delPhoto: "Delete this photo from the Portal?", yourPhotos: "Photos sent by the family (you can delete yours):", call: (n) => "📹 Video call " + n, seen: (n) => n + " sees you like this on the Portal.", profile: "My profile", name: "My first name", rel: (n) => "How " + n + " knows me (daughter, grandson, neighbour…)", save: "Save", photo: "📷 Change photo", tgPhoto: "Telegram photo", saved: "Saved ✓", photoOk: "Photo updated ✓", noTgPhoto: "No visible Telegram photo.", rem: (n) => n + "'s reminders", remText: "Take the pills", add: "Add reminder", daily: "every day", del: "Delete", lang: "Language", bug: "Report a bug / request a feature", bugOpt: "🐛 Bug / problem", featOpt: "✨ Feature / idea", bugPh: "What does not work on the Portal…", featPh: "Describe the feature you would like…", send: "Send", sent: "Thanks, sent to the auto-fix system ✓", sentFeat: "Thanks, feature sent to the auto-fix system ✓", support: "Receive technical reports", calling: "Calling…", none: "No reminders.", look: (n) => "👁 Look through " + n + "'s camera", lookConfirm: (n) => "Open the Portal's camera without " + n + " answering? The Portal chimes softly and shows your name.", lookOpening: "Opening the camera…", invite: "➕ Invite someone", invName: "Their first name (optional)", invRel: (n) => "How they know " + n + " (optional)", invSend: "📨 Send the invitation on Telegram", invOther: "SMS, WhatsApp…", invQr: "QR code", invQrHint: "Let them scan this code with their phone's camera.", invCopied: "Link copied ✓ — paste it in an SMS or WhatsApp.", invNote: "You'll be told when they have joined." },
 };
 let t = T.fr, me = null;
+const seenErrs = new Set();
+function reportClientError(where, err) {
+  if (!initData) return;
+  const msg = String(err && err.message ? err.message : err || "").slice(0, 800);
+  if (!msg) return;
+  const key = where + "|" + msg;
+  if (seenErrs.has(key)) return;
+  seenErrs.add(key);
+  fetch("/api/tg/client-error", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tg-init-data": initData },
+    body: JSON.stringify({ where, message: msg, ua: navigator.userAgent }),
+  }).catch(() => {});
+}
+window.addEventListener("error", (e) => reportClientError("onerror", e.message + " " + (e.filename || "") + ":" + (e.lineno || "")));
+window.addEventListener("unhandledrejection", (e) => reportClientError("unhandledrejection", e.reason));
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "x-tg-init-data": initData, ...(opts.body && typeof opts.body === "string" ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || "Erreur " + r.status);
+  if (!r.ok) { const err = new Error(d.error || "Erreur " + r.status); err.status = r.status; throw err; }
   return d;
 }
 const say = (id, text) => { $(id).textContent = text || ""; };
@@ -163,7 +183,10 @@ function render() {
   $("hLang").textContent = t.lang;
   const sel = $("langSel"); sel.innerHTML = "";
   for (const [k, v] of Object.entries(me.langs)) { const o = document.createElement("option"); o.value = k; o.textContent = v; if (k === me.lang) o.selected = true; sel.appendChild(o); }
-  $("hBug").textContent = t.bug; $("bugIn").placeholder = t.bugPh; $("bugBtn").textContent = t.send; $("lSupport").textContent = t.support;
+  $("hBug").textContent = t.bug;
+  const bk = $("bugKind"); bk.options[0].textContent = t.bugOpt; bk.options[1].textContent = t.featOpt;
+  $("bugIn").placeholder = bk.value === "feature" ? t.featPh : t.bugPh;
+  $("bugBtn").textContent = t.send; $("lSupport").textContent = t.support;
   $("supportIn").checked = !!me.support;
   $("inviteOpen").textContent = t.invite; $("lInvName").textContent = t.invName; $("lInvRel").textContent = t.invRel(g);
   $("invSend").textContent = t.invSend; $("invOther").textContent = t.invOther; $("invQr").textContent = t.invQr;
@@ -225,10 +248,10 @@ async function load() {
 $("callBtn").onclick = async () => {
   $("callBtn").textContent = t.calling;
   try { const d = await api("/api/tg/call", { method: "POST", body: "{}" }); location.href = d.url + (d.url.includes("?") ? "&" : "?") + "from=tg"; }
-  catch (e) { alert(e.message); setTimeout(render, 500); }
+  catch (e) { if (e.status !== 403 && e.status !== 503) reportClientError("call", e); alert(e.message); setTimeout(render, 500); }
 };
 $("lookBtn").onclick = async () => {
-  const go = () => api("/api/tg/look", { method: "POST", body: "{}" }).then((d) => { say("lookMsg", ""); location.href = d.url + (d.url.includes("?") ? "&" : "?") + "from=tg"; }).catch((e) => say("lookMsg", e.message));
+  const go = () => api("/api/tg/look", { method: "POST", body: "{}" }).then((d) => { say("lookMsg", ""); location.href = d.url + (d.url.includes("?") ? "&" : "?") + "from=tg"; }).catch((e) => { if (e.status !== 403 && e.status !== 503) reportClientError("look", e); say("lookMsg", e.message); });
   const ask = t.lookConfirm(me.grandpaName);
   say("lookMsg", t.lookOpening);
   if (tg && tg.showConfirm) tg.showConfirm(ask, (ok) => (ok ? go() : say("lookMsg", "")));
@@ -254,9 +277,11 @@ $("remAdd").onclick = async () => {
   catch (e) { say("remMsg", e.message); }
 };
 $("langSel").onchange = async () => { await api("/api/tg/lang", { method: "POST", body: JSON.stringify({ lang: $("langSel").value }) }); load(); };
+$("bugKind").onchange = () => { $("bugIn").placeholder = $("bugKind").value === "feature" ? t.featPh : t.bugPh; };
 $("bugBtn").onclick = async () => {
   const text = $("bugIn").value.trim(); if (!text) return;
-  try { await api("/api/tg/bug", { method: "POST", body: JSON.stringify({ text }) }); $("bugIn").value = ""; say("bugMsg", t.sent); }
+  const kind = $("bugKind").value === "feature" ? "feature" : "bug";
+  try { await api("/api/tg/bug", { method: "POST", body: JSON.stringify({ kind, text }) }); $("bugIn").value = ""; say("bugMsg", kind === "feature" ? t.sentFeat : t.sent); }
   catch (e) { say("bugMsg", e.message); }
 };
 // ---- invite someone: a personal link (name/relation pre-filled when they join), sent on Telegram, by another app or as a QR code ----

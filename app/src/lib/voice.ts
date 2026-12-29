@@ -133,9 +133,21 @@ export async function syncVoice(force = false) {
   void refreshVoiceStatus();
 }
 
+let lastVoiceErr = "";
 export async function refreshVoiceStatus() {
   const st = await safeNative(() => PortalNative.getVoiceStatus(), null);
-  if (st) setState({ voice: st });
+  if (st) {
+    setState({ voice: st });
+    if (st.wake === "error" || st.stt === "error" || st.tts === "error") {
+      const key = `${st.wake}|${st.stt}|${st.tts}|${st.lastError || ""}`;
+      if (key !== lastVoiceErr) {
+        lastVoiceErr = key;
+        logger.error("voice engine error", key);
+      }
+    } else {
+      lastVoiceErr = "";
+    }
+  }
 }
 
 export function wakeReady(): boolean {

@@ -8,7 +8,7 @@ import { addReminder, deleteReminder, listReminders } from "./reminders";
 import { bumpFeedVersion, HttpError, newId, signedUrl, toBase64 } from "./util";
 import { familyInvite, sendTelegram } from "./telegram";
 import { googleContext } from "./gaccount";
-import { createReport } from "./support";
+import { createReport, reportAutoFailure } from "./support";
 import { createApp, deleteApp, findApp, listApps, summary, toCard, updateApp, type MiniKind } from "./miniapps";
 
 type Action =
@@ -203,13 +203,16 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "report_problem",
     description:
-      "Send a technical problem report to the people who maintain this Portal (with logs, versions and a screenshot, so " +
-      "they can fix it). Use it when someone says something does not work, does not show, is broken or behaves strangely " +
-      "(\"ça ne marche pas\", \"la météo ne s'affiche pas\", \"signale un problème\"), or when a tool you used failed. " +
-      "summary: in French, what they tried, what happened instead, what they said (one or two sentences). Then tell them " +
-      "simply that you passed it on to the person who takes care of the Portal. Not for health or family worries (use notify_family).",
+      "Send a bug report OR a feature/improvement request straight to the automated developer agent that fixes bugs and builds " +
+      "features automatically on this Portal (with logs, versions and a screenshot). Use it whenever someone says something does " +
+      "not work, does not show, is broken or behaves strangely (\"ça ne marche pas\", \"la météo ne s'affiche pas\", \"signale un " +
+      "problème\"), when a tool you used failed, OR when they ask for a new feature or improvement (\"ce serait bien si…\", " +
+      "\"tu pourrais ajouter…\", \"j'aimerais pouvoir…\"). kind: 'bug' for bugs/errors, 'feature' for new features/ideas. " +
+      "summary: in French, what they tried or want, what happened instead, what they said (one or two sentences). Then tell " +
+      "them simply and warmly that you sent it to the automated maintenance system which will fix or add it automatically. " +
+      "Not for health or family worries (use notify_family).",
     strict: true,
-    input_schema: obj({ summary: { type: "string" } }),
+    input_schema: obj({ kind: { type: "string", enum: ["bug", "feature"] }, summary: { type: "string" } }),
   },
   {
     name: "set_location",
@@ -365,6 +368,10 @@ function stableSystem(env: Env) {
     `- The conversation continues after your answer: he can just keep talking. End your reply with a short question only when it helps.\n` +
     `- When he asks to do something the device can do (call someone, show photos, reminders, volume, brightness, hang up, go home), use the tool, ` +
     `then confirm in a few words. Never pretend an action happened if the tool failed.\n` +
+    `- BUGS & FEATURE REQUESTS: whenever he or his wife reports a bug/problem ("ça ne marche pas", something broken or confusing) ` +
+    `OR asks for a new feature/capability the Portal doesn't have yet ("ce serait bien si…", "tu pourrais ajouter…"), call ` +
+    `report_problem right away (kind='bug' or 'feature') and warmly tell them it has been sent to the automated maintenance system ` +
+    `which will fix or add it automatically.\n` +
     `- Use web search for news, sports results, facts you aren't sure about, or anything time-sensitive. Summarise in a sentence or two ` +
     `(and show the details with show_card).\n` +
     `- If he sounds unwell, confused, mentions a fall, chest pain or an emergency: tell him calmly to call the emergency number ` +
@@ -605,8 +612,12 @@ async function runTool(
     case "report_problem": {
       const summary = String(input.summary ?? "").trim();
       if (!summary) return "Empty summary, nothing sent.";
-      const r = await createReport(env, origin, "voice", summary);
-      return r.delivered.length ? "Report sent to the maintainers." : "Report saved (no maintainer reachable yet; it shows on the family dashboard).";
+      const kind = input.kind === "feature" ? "feature" : "bug";
+      const r = await createReport(env, origin, "voice", summary, { reporter: settings(env).grandpaName, kind });
+      const what = kind === "feature" ? "Feature request" : "Bug report";
+      return r.delivered.length
+        ? `${what} sent to the automated developer agent (it will fix or build it automatically).`
+        : `${what} saved (no automated destination reachable yet; it shows on the family dashboard).`;
     }
     case "notify_family": {
       const level = ["info", "concern", "urgent"].includes(String(input.level)) ? String(input.level) : "info";
@@ -818,7 +829,7 @@ export async function speak(env: Env, origin: string, text: string): Promise<str
   }
 }
 
-export async function handleAssistant(req: Request, env: Env, origin: string) {
+export async function handleAssistant(req: Request, env: Env, ctx: ExecutionContext, origin: string) {
   const form = await req.formData();
   let ctxJson: Ctx = {};
   try {
@@ -879,6 +890,7 @@ export async function handleAssistant(req: Request, env: Env, origin: string) {
   } catch (e) {
     // Never leave him with silence: a spoken apology is better than an HTTP error.
     console.error("assistant failed", e);
+    reportAutoFailure(env, ctx, origin, `assistant:${String(e).slice(0, 80)}`, `L'assistant vocal Claude a échoué : ${String(e).slice(0, 300)}`, { transcript: transcript.slice(0, 200) });
     reply =
       lang === "fr"
         ? "Désolé, je n'arrive pas à me connecter pour le moment. Réessayez dans un instant."
@@ -972,6 +984,7 @@ function liveSystem(env: Env) {
     `- ANY action: calling someone, reminders, messages (read, answer, mark read), photos, volume, brightness, settings, ` +
     `going home, hanging up, mini-apps (lists, trackers), inviting family.\n` +
     `- Anything to remember or forget, a new name, where they live.\n` +
+    `- ANY bug, failure, glitch, OR feature/improvement request (${fr ? "« ça ne marche pas », « ce serait bien si… », « tu pourrais ajouter… », « signale un problème »" : '"that doesn\'t work", "it would be nice if…", "could you add…", "report a problem"'}): ALWAYS call ask_claude with the full details so it sends the report/request straight to the automated developer agent that fixes bugs and adds features automatically.\n` +
     `- Anything worth showing on the screen (weekly weather, lists, charts), anything that needs care or thinking, health worries.\n` +
     `- Write the request in full in "request" (what they want, with every detail and who said it if you know).\n` +
     `- Before calling it, say only a very short filler (${fr ? "« Je regarde. », « Un instant. », « Je m'en occupe. »" : '"One moment."'}).\n` +
@@ -995,7 +1008,8 @@ const LIVE_TOOLS = [
         name: "ask_claude",
         description:
           "Hand a request to the assistant that can act on the device (calls, reminders, messages, photos, settings, mini-apps, " +
-          "memory, names, location), show things on the screen, search the web and think carefully. Returns what to say.",
+          "memory, names, location, bug reports and feature requests sent to the automated developer agent), show things on the screen, " +
+          "search the web and think carefully. Returns what to say.",
         parameters: {
           type: "OBJECT",
           properties: { request: { type: "STRING", description: "The full request, in the user's words, with every detail." } },

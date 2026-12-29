@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { patchSettings, refreshSettings, settings } from "./env";
 import { googleConnect, googleDisconnect, googleForDevice, googleStartUrl, googleStateHome, googleStatus, googleSync } from "./gaccount";
-import { createReport, supportSecret, watchLogs } from "./support";
+import { createReport, reportAutoFailure, supportSecret, watchLogs } from "./support";
 import { handleTgApp, previewInitData } from "./tgapp";
 import { tgAppPage } from "./pages/tgapp";
 import { handleAssistant, liveSession, liveProxy } from "./assistant";
@@ -10,7 +10,7 @@ import { callPage, expiredCallPage } from "./pages/call";
 import { familyPage } from "./pages/family";
 import { feedItems, storeNote, storePhoto } from "./photos";
 import { addReminder, deleteReminder, listReminders, pruneOnceReminders } from "./reminders";
-import { botUsername, familyInvite, handleTelegram, setupBot } from "./telegram";
+import { botUsername, familyInvite, handleTelegram, sendTelegram, setupBot } from "./telegram";
 import { allHomeIds, deviceTokenFor, envForHomeId, HomeStore, resolveEnv, setAnthropicKey, signup } from "./homes";
 import { landingPage } from "./pages/landing";
 import { signupPage } from "./pages/signup";
@@ -102,7 +102,20 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
       headers: { "content-type": "application/vnd.android.package-archive", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" },
     });
   }
-  if (m === "GET" && path === "/api/ice") return json({ iceServers: await iceServers(env) });
+  if (m === "GET" && path === "/api/ice") return json({ iceServers: await iceServers(env, ctx, origin) });
+  if (m === "POST" && path === "/api/call-error") {
+    const b = (await req.json().catch(() => ({}))) as { room?: string; role?: string; kind?: string; message?: string; ua?: string };
+    const room = String(b.room ?? "").trim();
+    if (!/^room_[\w-]+$/.test(room)) throw new HttpError(400, "bad room");
+    const exists = await env.DB.prepare("SELECT id FROM calls WHERE room=?1 LIMIT 1").bind(room).first<{ id: string }>();
+    if (!exists) throw new HttpError(404, "unknown room");
+    const role = String(b.role ?? "?").slice(0, 20);
+    const kind = String(b.kind ?? "error").slice(0, 40);
+    const msg = String(b.message ?? "").slice(0, 1000);
+    const ua = String(b.ua ?? "").slice(0, 200);
+    reportAutoFailure(env, ctx, origin, `call:${kind}:${msg}`, `Erreur appel vidéo (${role}, ${room}) : ${msg.slice(0, 400)}`, { room, role, kind, message: msg, ua });
+    return json({ ok: true });
+  }
 
   if ((p = path.match(/^\/call\/(room_[\w-]+)\/ws$/))) {
     const chk = await checkRoom(env, p[1]);
@@ -139,7 +152,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
 
   // ---- Telegram Mini App (family) ----
   if (m === "GET" && path === "/tg") return html(tgAppPage());
-  if (path.startsWith("/api/tg/")) return handleTgApp(req, base, origin, path);
+  if (path.startsWith("/api/tg/")) return handleTgApp(req, base, ctx, origin, path);
 
   // ---- Google account (dashboard → Connexions): OAuth callback ----
   if (m === "GET" && path === "/oauth/google/callback") {
@@ -222,6 +235,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
       return json({ id });
     }
     if (m === "POST" && path === "/api/admin/telegram/setup") return json({ status: await setupBot(env) });
+    if (m === "POST" && path === "/api/admin/telegram/notify") {
+      const { chatId, text } = (await req.json().catch(() => ({}))) as { chatId?: string; text?: string };
+      const msg = String(text ?? "").trim().slice(0, 3500);
+      if (!msg) throw new HttpError(400, "text required");
+      const targets = chatId ? [String(chatId)] : ((settings(env) as unknown as { supportChatIds?: string[] }).supportChatIds ?? []).map(String);
+      if (!targets.length) return json({ sent: 0 });
+      await Promise.all(targets.map((c) => sendTelegram(env, c, msg)));
+      return json({ sent: targets.length });
+    }
     if (m === "PUT" && path === "/api/admin/anthropic-key") {
       const { key } = (await req.json()) as { key?: string };
       await setAnthropicKey(base, env.HOME_ID ?? "default", String(key ?? "").trim());
@@ -259,9 +281,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     if (m === "GET" && path === "/api/admin/google") return json(await googleStatus(env));
     if (m === "GET" && path === "/api/admin/tg-initdata") return json({ initData: await previewInitData(base, url.searchParams.get("chat") ?? "") });
     if (m === "POST" && path === "/api/admin/report") {
-      const { summary, test } = (await req.json().catch(() => ({}))) as { summary?: string; test?: boolean };
+      const { summary, test, kind } = (await req.json().catch(() => ({}))) as { summary?: string; test?: boolean; kind?: "bug" | "feature" };
       if (!test && !String(summary ?? "").trim()) throw new HttpError(400, "Décrivez le problème.");
-      return json(await createReport(env, origin, test ? "test" : "dashboard", test ? "Test d'envoi des signalements (tout va bien)." : String(summary)));
+      return json(
+        await createReport(
+          env,
+          origin,
+          test ? "test" : "dashboard",
+          test ? "Test d'envoi des signalements (tout va bien)." : String(summary),
+          test ? { kind: "test" } : { kind: kind === "feature" ? "feature" : "bug" },
+        ),
+      );
     }
     if (m === "GET" && path === "/api/admin/support") {
       const s = settings(env) as unknown as { supportChatIds?: string[]; supportWebhookUrl?: string };
@@ -304,7 +334,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
     }
     if (m === "GET" && path === "/api/device/feed")
       return json({ items: await feedItems(env, origin, Number(url.searchParams.get("limit") ?? 500)) });
-    if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, origin));
+    if (m === "POST" && path === "/api/device/assistant") return json(await handleAssistant(req, env, ctx, origin));
     if (m === "POST" && path === "/api/device/live") return json(await liveSession(req, env, origin));
     if (m === "GET" && path === "/api/device/weather") {
       // Open-Meteo is IPv4-only; some Wi-Fi networks only give the Portal IPv6. Same query, fetched from here.
@@ -419,13 +449,25 @@ const DEBLOAT_UNINSTALL = [
 
 export default {
   async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    let henv: Env = env;
     try {
-      const url = new URL(req.url);
-      const henv = await resolveEnv(req, env, url);
+      henv = await resolveEnv(req, env, url);
       return await route(req, henv, ctx, env);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error("unhandled", e);
+      if (!/^\/api\/(admin\/report|call-error|tg\/client-error)$/.test(url.pathname)) {
+        const origin = henv.PUBLIC_URL || url.origin;
+        reportAutoFailure(
+          henv,
+          ctx,
+          origin,
+          `worker-500:${req.method}:${url.pathname}:${String(e).slice(0, 60)}`,
+          `Erreur serveur 500 sur ${req.method} ${url.pathname} : ${String(e).slice(0, 300)}`,
+          { method: req.method, path: url.pathname, error: String(e).slice(0, 1000) },
+        );
+      }
       return json({ error: "internal error" }, 500);
     }
   },

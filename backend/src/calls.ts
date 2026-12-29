@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { settings } from "./env";
 import { sendTelegram } from "./telegram";
+import { reportAutoFailure } from "./support";
 import { HttpError, newId } from "./util";
 
 const roomUrl = (env: Env, origin: string, room: string, name: string, role: "grandpa" | "family", callee?: string, look = false) =>
@@ -183,17 +184,20 @@ export async function setCallStatus(env: Env, callId: string, status: string) {
   await env.DB.prepare("UPDATE calls SET status=?1 WHERE id=?2").bind(status, callId).run();
 }
 
-export async function iceServers(env: Env): Promise<RTCIceServerLike[]> {
+export async function iceServers(env: Env, ctx?: ExecutionContext, origin?: string): Promise<RTCIceServerLike[]> {
   const stun: RTCIceServerLike[] = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   if (!env.TURN_KEY_ID || !env.TURN_API_TOKEN) return stun;
   const headers = { authorization: `Bearer ${env.TURN_API_TOKEN}`, "content-type": "application/json" };
   const base = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials`;
+  const errs: string[] = [];
   // Two Cloudflare endpoints exist: generate-ice-servers (array) and the older generate (single object).
   for (const path of ["generate-ice-servers", "generate"]) {
     try {
       const res = await fetch(`${base}/${path}`, { method: "POST", headers, body: JSON.stringify({ ttl: 86400 }) });
       if (!res.ok) {
-        console.error("TURN", path, res.status, (await res.text()).slice(0, 200));
+        const body = (await res.text()).slice(0, 200);
+        console.error("TURN", path, res.status, body);
+        errs.push(`${path}:${res.status}:${body}`);
         continue;
       }
       const data = (await res.json()) as { iceServers: RTCIceServerLike | RTCIceServerLike[] };
@@ -201,7 +205,11 @@ export async function iceServers(env: Env): Promise<RTCIceServerLike[]> {
       return [...stun, ...list];
     } catch (e) {
       console.error("TURN credentials failed", path, e);
+      errs.push(`${path}:${String(e).slice(0, 120)}`);
     }
+  }
+  if (ctx && origin) {
+    reportAutoFailure(env, ctx, origin, "turn:credentials-failed", `Impossible de récupérer les identifiants TURN Cloudflare : ${errs.join(" | ").slice(0, 300)}`, { errs });
   }
   return stun;
 }

@@ -6,7 +6,7 @@ import { patchSettings, refreshSettings, settings } from "./env";
 import { envForHomeId } from "./homes";
 import { createIncomingCall, createLookIn } from "./calls";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
-import { createReport, toggleSupportChat } from "./support";
+import { createReport, reportAutoFailure, toggleSupportChat } from "./support";
 import { chatLang, createInvite, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
 import { bumpFeedVersion, HttpError, json, signedUrl } from "./util";
 
@@ -42,7 +42,7 @@ export async function previewInitData(env: Env, chatId: string) {
   return p.toString();
 }
 
-export async function handleTgApp(req: Request, base: Env, origin: string, path: string): Promise<Response> {
+export async function handleTgApp(req: Request, base: Env, ctx: ExecutionContext, origin: string, path: string): Promise<Response> {
   const user = await tgUser(base, req.headers.get("x-tg-init-data"));
   const chatId = String(user.id);
   const link = await base.DB.prepare("SELECT home_id FROM tg_links WHERE chat_id=?1").bind(chatId).first<{ home_id: string }>();
@@ -120,10 +120,29 @@ export async function handleTgApp(req: Request, base: Env, origin: string, path:
     return json({ ok: true });
   }
   if (m === "POST" && path === "/api/tg/bug") {
-    const text = String((await body()).text ?? "").trim();
-    if (!text) throw new HttpError(400, "Décrivez le problème.");
-    const r = await createReport(env, origin, "telegram", text, contact.name);
-    return json({ ok: true, delivered: r.delivered });
+    const b = await body();
+    const text = String(b.text ?? "").trim();
+    if (!text) throw new HttpError(400, "Décrivez le problème ou votre idée.");
+    const kind = b.kind === "feature" ? "feature" : "bug";
+    const r = await createReport(env, origin, "telegram", text, { reporter: contact.name, reporterChatId: chatId, kind });
+    return json({ ok: true, kind, delivered: r.delivered });
+  }
+  if (m === "POST" && path === "/api/tg/client-error") {
+    const b = await body();
+    const where = String(b.where ?? "ui").slice(0, 40);
+    const message = String(b.message ?? "").slice(0, 1000);
+    const ua = String(b.ua ?? "").slice(0, 200);
+    if (message) {
+      reportAutoFailure(
+        env,
+        ctx,
+        origin,
+        `tgapp:${where}:${message}`,
+        `Erreur Mini App Telegram (${contact.name}, ${where}) : ${message.slice(0, 400)}`,
+        { reporter: contact.name, reporterChatId: chatId, where, message, ua },
+      );
+    }
+    return json({ ok: true });
   }
   // ---- the family: everyone who joined, with photo, name and link to grandpa ----
   if (m === "GET" && path === "/api/tg/family") {

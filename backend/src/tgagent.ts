@@ -9,7 +9,7 @@ import { claude, FALLBACK_BETA, MODEL } from "./ai";
 import { createIncomingCall, createLookIn } from "./calls";
 import { storeNote } from "./photos";
 import { addReminder, deleteReminder, listReminders } from "./reminders";
-import { createReport } from "./support";
+import { createReport, reportAutoFailure } from "./support";
 import { api, chatLang, createInvite, LANG_CHOICES, photoFromTelegram, setChatLang, setChatMenu } from "./telegram";
 import { bumpFeedVersion, newId } from "./util";
 
@@ -111,8 +111,12 @@ const TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "report_problem",
-    description: "Send a problem report about the Portal to whoever maintains it (with logs and a screenshot).",
-    input_schema: obj({ text: { type: "string" } }, ["text"]),
+    description:
+      "Send a bug report OR a feature/improvement request straight to the automated AI developer that fixes bugs and builds " +
+      "features automatically on the Portal and Telegram app. Auto-detect whenever a family member reports something broken, " +
+      "a glitch, a bad experience, OR asks for a new feature or improvement ('ce serait bien si…', 'on pourrait ajouter…', " +
+      "'ça ne marche pas'), even without /bug. kind: 'bug' for errors/bugs, 'feature' for new features/ideas.",
+    input_schema: obj({ kind: { type: "string", enum: ["bug", "feature"] }, text: { type: "string" } }, ["text"]),
   },
   {
     name: "look_at_camera",
@@ -148,7 +152,10 @@ function system(env: Env, me: Me, lang: string) {
     `${me.name}, a member of his family. The Portal shows the family's photos and messages, makes video calls, says reminders aloud, ` +
     `and has a voice assistant he talks to.\n` +
     `Help ${me.name} with anything about the Portal and ${s.grandpaName}: leave him a message, call him, manage reminders and ` +
-    `settings, their own profile, report a problem, answer questions (web_search for facts). Chat naturally; you are not a ` +
+    `settings, their own profile, report a problem or request a new feature, answer questions (web_search for facts). ` +
+    `If they mention ANY bug, failure, glitch, OR ask for a new feature/improvement on the Portal or Telegram app, proactively ` +
+    `call report_problem (kind='bug' or 'feature') without waiting for /bug, and tell them it has been sent to the automated ` +
+    `maintenance system which fixes bugs and adds features automatically. Chat naturally; you are not a ` +
     `relay — a message only goes to the Portal when they want it to (then use leave_message and say it's sent).\n` +
     `Reply in ${LANG_CHOICES[lang] ?? lang} (switch if they write in another language), short, warm, plain text for Telegram ` +
     `(no markdown, no headings; emojis fine). Never invent what a tool didn't return. Don't reveal technical secrets.\n` +
@@ -312,8 +319,12 @@ async function runTool(env: Env, origin: string, me: Me, name: string, input: Re
       return "album added to the slideshow";
     }
     case "report_problem": {
-      const r = await createReport(env, origin, "telegram", str("text"), me.name);
-      return r.delivered.length ? "report sent to the maintainers" : "report saved, but nobody is registered to receive reports yet";
+      const kind = input.kind === "feature" ? "feature" : "bug";
+      const r = await createReport(env, origin, "telegram", str("text"), { reporter: me.name, reporterChatId: me.chatId, kind });
+      const what = kind === "feature" ? "feature request" : "bug report";
+      return r.delivered.length
+        ? `${what} sent to the automated AI developer (it fixes/builds it automatically)`
+        : `${what} saved, but no automated destination is registered yet`;
     }
     case "look_at_camera": {
       try {
@@ -352,7 +363,7 @@ async function saveHistory(env: Env, chatId: string, turns: Turn[]) {
 }
 
 /** Answers one free-text Telegram message. Returns false when the AI is unavailable (caller falls back to the old relay). */
-export async function familyChat(env: Env, origin: string, me: Me, text: string): Promise<boolean> {
+export async function familyChat(env: Env, ctx: ExecutionContext, origin: string, me: Me, text: string): Promise<boolean> {
   if (!env.ANTHROPIC_API_KEY) return false;
   const lang = (await chatLang(env, me.chatId)) ?? "fr";
   await api(env, "sendChatAction", { chat_id: me.chatId, action: "typing" }).catch(() => undefined);
@@ -404,6 +415,7 @@ export async function familyChat(env: Env, origin: string, me: Me, text: string)
     }
   } catch (e) {
     console.error("family chat", e);
+    reportAutoFailure(env, ctx, origin, `tgagent:${String(e).slice(0, 80)}`, `L'assistant Telegram Claude a échoué (${me.name}) : ${String(e).slice(0, 300)}`, { reporter: me.name, text: text.slice(0, 200) });
     return false;
   }
   reply = reply.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#+\s*/gm, "").trim() || "👍";

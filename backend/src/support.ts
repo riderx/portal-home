@@ -1,18 +1,31 @@
-// Problem reports ("bug reports") for whoever maintains the Portal.
+// Problem reports ("bug reports") & feature requests for whoever maintains the Portal.
 // A report bundles what a person (or an agent) needs to understand and fix a problem: what went wrong, versions,
 // recent device logs, the last conversation, settings (no secrets) and a screenshot. It is stored in R2
 // (reports/<id>.json + .jpg, readable with a signed link) and delivered to:
 //   - Telegram: the support people (family members who sent /support to the bot);
 //   - a webhook (settings.supportWebhookUrl): POST JSON, header x-portal-signature = hex HMAC-SHA256 of the body
 //     with the home's support secret (shown on the dashboard). Meant for a coding agent that fixes the problem.
-// Sources: the assistant (report_problem tool, "ça ne marche pas"), the dashboard, Telegram /bug, and automatic
-// detection of repeated errors in the device logs.
+// Sources: the assistant (report_problem tool), the dashboard, Telegram (/bug, /feature, AI assistant),
+// and automatic failure detection (device logs, Worker 500s, call errors, Mini App errors, TURN/assistant errors).
 import type { Env } from "./env";
 import { patchSettings, settings } from "./env";
 import { sendTelegram } from "./telegram";
 import { newId, signedUrl } from "./util";
 
 export type ReportSource = "voice" | "auto" | "dashboard" | "telegram" | "test";
+export type ReportKind = "bug" | "feature" | "failure" | "test";
+
+export interface ReportOpts {
+  reporter?: string | null;
+  reporterChatId?: string | null;
+  kind?: ReportKind;
+  dedupeKey?: string | null;
+  extra?: Record<string, unknown> | null;
+}
+
+const COOLDOWN_MS = 6 * 3600_000;
+const NOISE_RE = /\[CapgoUpdater\].*Failed to send stats batch/i;
+const CRITICAL_WARN_RE = /live:|web call|call iframe|getUserMedia|camera|mic|voice|permission|render crash|event failed|capgo: update failed|installApk/i;
 
 const enc = new TextEncoder();
 async function hmacHex(secret: string, body: string) {
@@ -32,9 +45,12 @@ async function kv(env: Env, key: string) {
 
 const SECRET_KEYS = /pin|token|key|secret|password|passcode/i;
 
-export async function createReport(env: Env, origin: string, src: ReportSource, summary: string, reporter?: string) {
+export async function createReport(env: Env, origin: string, src: ReportSource, summary: string, opts?: ReportOpts | string) {
+  const o: ReportOpts = typeof opts === "string" ? { reporter: opts } : opts ?? {};
   const id = newId("bug");
   const now = Date.now();
+  const kind: ReportKind = o.kind ?? (src === "test" ? "test" : src === "auto" ? "failure" : "bug");
+  const dedupeKey = o.dedupeKey ?? id;
   const s = settings(env) as unknown as Record<string, unknown>;
   const [app, agent, updater, logs, convo, alerts] = await Promise.all([
     kv(env, "heartbeat"),
@@ -51,16 +67,22 @@ export async function createReport(env: Env, origin: string, src: ReportSource, 
     await env.PHOTOS.put(`reports/${id}.jpg`, shot.body, { httpMetadata: { contentType: "image/jpeg" }, customMetadata: shot.customMetadata });
     screenshotUrl = await signedUrl(env, origin, `/r/${id}.jpg`);
   }
-  await env.DB.prepare("INSERT INTO events(id,type,payload,created_at) VALUES(?1,'command',?2,?3)")
-    .bind(newId("ev"), JSON.stringify({ command: "screenshot" }), now)
-    .run()
-    .catch(() => undefined);
+  if (src !== "test" && kind !== "feature") {
+    await env.DB.prepare("INSERT INTO events(id,type,payload,created_at) VALUES(?1,'command',?2,?3)")
+      .bind(newId("ev"), JSON.stringify({ command: "screenshot" }), now)
+      .run()
+      .catch(() => undefined);
+  }
   const report = {
     id,
     createdAt: new Date(now).toISOString(),
     source: src,
+    kind,
+    dedupeKey,
     summary: summary.slice(0, 1000),
-    reporter: reporter ?? null,
+    reporter: o.reporter ?? null,
+    reporterChatId: o.reporterChatId ?? null,
+    extra: o.extra ?? null,
     home: env.HOME_ID ?? "default",
     hub: origin,
     repo: "https://github.com/riderx/portal-home",
@@ -78,19 +100,24 @@ export async function createReport(env: Env, origin: string, src: ReportSource, 
   };
   await env.PHOTOS.put(`reports/${id}.json`, JSON.stringify(report, null, 2), { httpMetadata: { contentType: "application/json" } });
   const reportUrl = await signedUrl(env, origin, `/r/${id}.json`);
-  await env.DB.prepare("INSERT INTO alerts(id,level,text,created_at) VALUES(?1,'concern',?2,?3)")
-    .bind(newId("al"), `Problème signalé (${src}) : ${summary.slice(0, 300)}`, now)
+  const alertPrefix = kind === "feature" ? "Demande de fonctionnalité" : "Problème signalé";
+  await env.DB.prepare("INSERT INTO alerts(id,level,text,created_at) VALUES(?1,?2,?3,?4)")
+    .bind(newId("al"), kind === "feature" ? "info" : "concern", `${alertPrefix} (${src}) : ${summary.slice(0, 300)}`, now)
     .run();
   const delivered = await deliver(env, { ...report, reportUrl });
   return { id, reportUrl, delivered };
 }
 
-async function deliver(env: Env, r: { id: string; source: string; summary: string; versions: any; reportUrl: string; screenshotUrl: string | null } & Record<string, unknown>) {
+async function deliver(
+  env: Env,
+  r: { id: string; source: string; kind: ReportKind; summary: string; versions: any; reportUrl: string; screenshotUrl: string | null } & Record<string, unknown>,
+) {
   const s = settings(env) as unknown as { supportChatIds?: string[]; supportWebhookUrl?: string; grandpaName: string };
   const out: string[] = [];
   const label: Record<string, string> = { voice: "à la voix", auto: "automatique", dashboard: "depuis le site", telegram: "sur Telegram", test: "test" };
+  const head = r.kind === "feature" ? "💡 Demande de fonctionnalité" : "🐞 Problème";
   const msg =
-    `🐞 Problème sur le Portal de ${s.grandpaName} (${label[r.source] ?? r.source})\n${r.summary}\n\n` +
+    `${head} sur le Portal de ${s.grandpaName} (${label[r.source] ?? r.source})\n${r.summary}\n\n` +
     `App ${r.versions?.app?.bundle ?? "?"} · APK ${r.versions?.app?.apk ?? "?"}\nRapport technique : ${r.reportUrl}` +
     (r.screenshotUrl ? `\nCapture : ${r.screenshotUrl}` : "");
   for (const chat of s.supportChatIds ?? []) {
@@ -126,32 +153,75 @@ export async function toggleSupportChat(env: Env, chatId: string) {
   return on;
 }
 
-// ---- automatic detection: the same error repeated in the device logs ----
+// ---- automatic failure detection ----
 
 const sigOf = (t: string) =>
   t
     .replace(/\d+/g, "#")
     .replace(/https?:\/\/\S+/g, "<url>")
     .replace(/\s+/g, " ")
+    .trim()
     .slice(0, 90);
 
-/** Called with the log lines the Portal just sent. 5 identical warnings/errors in 30 min → one report (max 1 per 12 h per kind). */
+/** Non-blocking automatic failure report with per-signature 6 h cooldown. Never throws into caller. */
+export function reportAutoFailure(
+  env: Env,
+  ctx: ExecutionContext,
+  origin: string,
+  key: string,
+  summary: string,
+  extra?: Record<string, unknown>,
+) {
+  ctx.waitUntil(
+    (async () => {
+      const sig = sigOf(key);
+      const state = ((await kv(env, "autoReport")) ?? {}) as Record<string, { n: number; first: number; reported?: number }>;
+      const now = Date.now();
+      const prev = state[sig];
+      if (prev?.reported && now - prev.reported < COOLDOWN_MS) return;
+      state[sig] = { n: (prev?.n ?? 0) + 1, first: prev && now - prev.first < 24 * 3600_000 ? prev.first : now, reported: now };
+      for (const k of Object.keys(state)) if (now - state[k].first > 24 * 3600_000 && (!state[k].reported || now - state[k].reported! > 24 * 3600_000)) delete state[k];
+      await env.DB.prepare("INSERT INTO kv(key,value) VALUES('autoReport',?1) ON CONFLICT(key) DO UPDATE SET value=?1").bind(JSON.stringify(state)).run();
+      await createReport(env, origin, "auto", summary, { kind: "failure", dedupeKey: sig, extra: extra ?? null });
+    })().catch((e) => console.error("autoFailure", e)),
+  );
+}
+
+/**
+ * Called with the log lines the Portal just sent.
+ * - Harmless telemetry noise (e.g. Capgo stats batch) is ignored.
+ * - Errors and critical warnings (call/live/camera/mic/voice/permission/render crash/update) report immediately (6 h cooldown).
+ * - Other warnings report after 3 occurrences within 30 min (6 h cooldown).
+ */
 export async function watchLogs(env: Env, origin: string, lines: { level?: string; message?: string }[]) {
-  const bad = lines.filter((l) => l.level === "error" || l.level === "warn").map((l) => sigOf(String(l.message ?? "")));
-  if (!bad.length) return;
+  const relevant = lines
+    .filter((l) => (l.level === "error" || l.level === "warn") && !NOISE_RE.test(String(l.message ?? "")))
+    .map((l) => {
+      const msg = String(l.message ?? "");
+      const immediate = l.level === "error" || CRITICAL_WARN_RE.test(msg);
+      return { sig: sigOf(msg), msg, immediate };
+    });
+  if (!relevant.length) return;
   const state = ((await kv(env, "autoReport")) ?? {}) as Record<string, { n: number; first: number; reported?: number }>;
   const now = Date.now();
-  let toReport: string | null = null;
-  for (const sig of bad) {
-    const e = state[sig] && now - state[sig].first < 30 * 60_000 ? state[sig] : { n: 0, first: now, reported: state[sig]?.reported };
+  let toReport: { sig: string; msg: string; immediate: boolean } | null = null;
+  for (const item of relevant) {
+    const e = state[item.sig] && now - state[item.sig].first < 30 * 60_000 ? state[item.sig] : { n: 0, first: now, reported: state[item.sig]?.reported };
     e.n++;
-    state[sig] = e;
-    if (e.n >= 5 && (!e.reported || now - e.reported > 12 * 3600_000)) {
+    state[item.sig] = e;
+    const threshold = item.immediate ? 1 : 3;
+    if (!toReport && e.n >= threshold && (!e.reported || now - e.reported > COOLDOWN_MS)) {
       e.reported = now;
-      toReport = sig;
+      toReport = item;
     }
   }
   for (const k of Object.keys(state)) if (now - state[k].first > 24 * 3600_000 && (!state[k].reported || now - state[k].reported! > 24 * 3600_000)) delete state[k];
   await env.DB.prepare("INSERT INTO kv(key,value) VALUES('autoReport',?1) ON CONFLICT(key) DO UPDATE SET value=?1").bind(JSON.stringify(state)).run();
-  if (toReport) await createReport(env, origin, "auto", `Erreur répétée sur le Portal : ${toReport}`);
+  if (toReport) {
+    await createReport(env, origin, "auto", `${toReport.immediate ? "Erreur" : "Avertissement répété"} sur le Portal : ${toReport.msg.slice(0, 400)}`, {
+      kind: "failure",
+      dedupeKey: toReport.sig,
+      extra: { level: toReport.immediate ? "error_or_critical" : "repeated_warn", sample: toReport.msg.slice(0, 1000) },
+    });
+  }
 }

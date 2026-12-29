@@ -36,7 +36,7 @@ export function log(level: Level, ...args: unknown[]) {
   queue.push({ level, message, at: now });
   if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE);
   if (level === "error") setState({ lastError: message.slice(0, 300) });
-  if (queue.length >= 25) void flush();
+  if (level === "error" || queue.length >= 25) void flush();
 }
 
 export const logger = {

@@ -240,7 +240,26 @@ let facing = "user", currentDeviceId = "", flipping = false, localZoom = 1, loca
 let remoteZoom = 1, remoteHwZoom = 1, remotePanX = 0, remotePanY = 0, remoteRot = 0;
 let noAnswerTimer = null, lastZoomSent = 0, lastPinchDist = 0, dragX = 0, dragY = 0, dragging = false, lastTap = 0;
 const ZOOM_STEPS = [1, 1.5, 2, 3, 4];
-const peers = new Map(); // id -> { pc, name, pendingIce, tile, audio, stream, offerer, polite, makingOffer, audioTx, videoTx }
+const peers = new Map(); // id -> { pc, name, pendingIce, tile, audio, stream, offerer, polite, makingOffer, audioTx, videoTx, restarted }
+const reportedErrs = new Set();
+
+function reportErr(kind, message) {
+  const msg = String(message || "").slice(0, 800);
+  if (!msg) return;
+  const key = kind + "|" + msg;
+  if (reportedErrs.has(key)) return;
+  reportedErrs.add(key);
+  fetch("/api/call-error" + (homeParam ? "?h=" + encodeURIComponent(homeParam) : ""), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ room: ROOM, role, kind, message: msg, ua: navigator.userAgent }),
+  }).catch(() => {});
+  if (isGrandpa) {
+    try { window.parent !== window && window.parent.postMessage({ type: "portal-call-error", message: kind + ": " + msg }, "*"); } catch {}
+  }
+}
+window.addEventListener("error", (e) => reportErr("onerror", (e.message || "error") + " " + (e.lineno || "")));
+window.addEventListener("unhandledrejection", (e) => reportErr("unhandledrejection", e.reason && e.reason.message ? e.reason.message : e.reason));
 
 function hasMedia() {
   return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
@@ -504,7 +523,7 @@ function addPeer(id, name) {
     return existing;
   }
   const pc = new RTCPeerConnection({ iceServers: ice.iceServers, iceTransportPolicy: forceRelay ? "relay" : "all" });
-  const p = { pc, name, pendingIce: [], tile: null, audio: null, stream: null, offerer: false, polite: myId ? myId < id : true, makingOffer: false, audioTx: null, videoTx: null };
+  const p = { pc, name, pendingIce: [], tile: null, audio: null, stream: null, offerer: false, polite: myId ? myId < id : true, makingOffer: false, audioTx: null, videoTx: null, restarted: false };
   peers.set(id, p);
   localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
   // Watching without our own camera/mic (look mode, or permissions refused): still receive the Portal's picture and sound.
@@ -533,13 +552,19 @@ function addPeer(id, name) {
     window.__state = pc.connectionState;
     if (pc.connectionState === "connected") {
       everConnected = true;
+      p.restarted = false;
       if (noAnswerTimer) { clearTimeout(noAnswerTimer); noAnswerTimer = null; }
       say("");
       layout();
     }
     if (pc.connectionState === "failed") {
-      if (p.offerer) makeOffer(id, true);
-      else send({ type: "restart", to: id });
+      if (p.restarted) {
+        reportErr("webrtc_failed", "connectionState=failed after restart");
+      } else {
+        p.restarted = true;
+        if (p.offerer) makeOffer(id, true);
+        else send({ type: "restart", to: id });
+      }
     }
   };
   layout();
@@ -702,7 +727,9 @@ async function start() {
       const vt = localStream.getVideoTracks()[0];
       if (vt && vt.getSettings) currentDeviceId = vt.getSettings().deviceId || "";
     } catch (e) {
-      say("Caméra ou micro bloqués : " + (e && e.message ? e.message : e));
+      const m = e && e.message ? e.message : String(e);
+      reportErr("media_blocked", m);
+      say("Caméra ou micro bloqués : " + m);
       showExternalFallback();
       return;
     }
@@ -747,6 +774,7 @@ async function start() {
           const msg = look
             ? "Le Portal n'a pas ouvert la caméra.\\nIl est peut-être hors ligne ou en cours de mise à jour."
             : GRANDPA_NAME + " ne répond pas pour l'instant.";
+          if (look) reportErr("look_in_timeout", "Portal did not open camera within 75s");
           say(msg);
           finish(false, look ? "Caméra indisponible" : "Pas de réponse", msg.replace(/\\n/g, " "));
         }, waitMs);
