@@ -3,7 +3,7 @@
  * homes.ts (isolation, key encryption), assistant.ts (what Claude receives, cloud speech fallback),
  * photos.ts (captions), calls.ts (look-in), support.ts (problem reports), util.ts (DataFast, signed links).
  */
-import { btn, closing, pageHead, restoreCode, rows, sitePage, t } from "./site";
+import { btn, closing, GITHUB_URL, pageHead, restoreCode, rows, sitePage, t } from "./site";
 
 const TABLE: { what: [string, string]; where: [string, string]; who: [string, string] }[] = [
   {
@@ -128,6 +128,14 @@ ${pageHead(
       body: `<p>${t(
         `Les pages web d’openportal.store utilisent <a href="https://datafa.st/" rel="noopener">DataFast</a> pour compter les visites. Il n’y a pas de publicité, et DataFast n’est pas présent sur l’écran du Portal.`,
         `The openportal.store web pages use <a href="https://datafa.st/" rel="noopener">DataFast</a> to count visits. There are no ads, and DataFast is not present on the Portal’s screen.`,
+      )}</p>`,
+    },
+    {
+      icon: "code",
+      title: ["Vérifiable par tous", "Open to inspection"],
+      body: `<p>${t(
+        `Le code de l’application et du service est public (licence MIT) sur <a href="${GITHUB_URL}" rel="noopener">GitHub</a>. Ce qui est écrit ici peut y être vérifié.`,
+        `The code of the app and the service is public (MIT license) on <a href="${GITHUB_URL}" rel="noopener">GitHub</a>. What is written here can be checked there.`,
       )}</p>`,
     },
     {

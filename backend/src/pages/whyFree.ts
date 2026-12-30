@@ -1,5 +1,5 @@
 /** "/gratuit": why Portal Home costs nothing, what a family does pay, and what happens if the site goes away. */
-import { btn, closing, more, pageHead, rows, sitePage, t } from "./site";
+import { btn, closing, GITHUB_URL, more, pageHead, rows, sitePage, t } from "./site";
 
 export function whyFreePage(): string {
   return sitePage({
@@ -47,8 +47,8 @@ ${pageHead(
       icon: "heart",
       title: ["Né pour notre propre famille", "Built for our own family"],
       body: `<p>${t(
-        "Portal Home a d’abord été fait pour le Portal d’un grand-père. Il fallait de toute façon le construire et le maintenir ; l’ouvrir à d’autres familles ajoute peu.",
-        "Portal Home was first made for one grandfather’s Portal. It had to be built and maintained anyway; opening it to other families adds little.",
+        `Portal Home a d’abord été fait pour le Portal d’un grand-père. Il fallait de toute façon le construire et le maintenir ; l’ouvrir à d’autres familles ajoute peu. Le code est ouvert, sur <a href="${GITHUB_URL}" rel="noopener">GitHub</a>.`,
+        `Portal Home was first made for one grandfather’s Portal. It had to be built and maintained anyway; opening it to other families adds little. The code is open, on <a href="${GITHUB_URL}" rel="noopener">GitHub</a>.`,
       )}</p><p><strong>${t("Pas d’investisseurs, pas de publicité, pas de revente de données.", "No investors, no ads, no selling of data.")}</strong></p>`,
     },
   ])}
@@ -83,13 +83,14 @@ ${pageHead(
   <div>
     <h2>${t("Et si le site disparaissait un jour ?", "What if the site went away one day?")}</h2>
     <p class="lead">${t(
-      "C’est une question légitime pour un projet indépendant. Les photos, l’assistant et les appels passent par ce service : voici ce qui reste entièrement sous votre contrôle.",
-      "It’s a fair question for an independent project. Photos, the assistant and calls go through this service: here is what stays fully under your control.",
+      "C’est une question légitime pour un projet indépendant. Les photos, l’assistant et les appels passent par ce service : s’il s’arrêtait, tout reste sous votre contrôle et récupérable.",
+      "It’s a fair question for an independent project. Photos, the assistant and calls go through this service: if it stopped, everything remains under your control and recoverable.",
     )}</p>
   </div>
   <ul class="dots big">
-    <li><strong>${t("Votre clé Anthropic reste la vôtre.", "Your Anthropic key stays yours.")}</strong> ${t("Vous pouvez la couper en un clic depuis la console Anthropic à tout moment.", "You can revoke it in one click from the Anthropic Console at any time.")}</li>
-    <li><strong>${t("Vos photos restent chez vous.", "Your photos stay where they are.")}</strong> ${t("Les albums Google Photos et les conversations Telegram ne dépendent pas de Portal Home.", "Your Google Photos albums and Telegram chats do not depend on Portal Home.")}</li>
+    <li><strong>${t("Le code est ouvert (licence MIT).", "The code is open (MIT license).")}</strong> ${t(`L’application, le service et l’installeur sont sur <a href="${GITHUB_URL}" rel="noopener">GitHub</a>.`, `The app, the service and the installer are on <a href="${GITHUB_URL}" rel="noopener">GitHub</a>.`)}</li>
+    <li><strong>${t("Il peut tourner chez vous.", "You can run it yourself.")}</strong> ${t("Une personne à l’aise avec la technique peut déployer le même service sur son propre compte Cloudflare.", "Someone comfortable with the technical side can deploy the same service on their own Cloudflare account.")}</li>
+    <li><strong>${t("Votre clé et vos photos restent vôtres.", "Your key and photos stay yours.")}</strong> ${t("La clé Anthropic se révoque en un clic, et vos albums Google Photos comme Telegram ne dépendent pas de Portal Home.", "Your Anthropic key can be revoked in one click, and your Google Photos albums and Telegram chats do not depend on Portal Home.")}</li>
     <li><strong>${t("L’écran de Meta peut revenir.", "Meta’s screen can come back.")}</strong> ${t("Il est désactivé, pas effacé. <a href=\"/comment-ca-marche#revenir\">Quatre commandes</a> le remettent en place.", "It is turned off, not erased. <a href=\"/comment-ca-marche#revenir\">Four commands</a> put it back.")}</li>
   </ul>
 </div></section>

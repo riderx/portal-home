@@ -8,6 +8,7 @@
  */
 
 export const SITE_URL = "https://openportal.store";
+export const GITHUB_URL = "https://github.com/riderx/portal-home";
 const OG_IMAGE = `${SITE_URL}/og-image.png`;
 
 // ---------- text helpers ----------
@@ -160,6 +161,10 @@ const footer = () => `<footer><div class="wrap">
     <a href="/inscription">${t("Créer mon Portal", "Set up my Portal")}</a>
     <a href="/installer">${t("Installer", "Install")}</a>
     <a href="/compte">${t("Mon compte", "Account")}</a>
+  </nav>
+  <nav ${aria("Projet", "Project")}>
+    <h2>${t("Projet", "Project")}</h2>
+    <a href="${GITHUB_URL}" rel="noopener">${t("Code sur GitHub", "Code on GitHub")}</a>
   </nav>
   <div class="f-legal">
     <p>${t('Mesure d’audience respectueuse via <a href="https://datafa.st/" rel="noopener">DataFast</a>, aucune publicité.', 'Privacy-friendly analytics via <a href="https://datafa.st/" rel="noopener">DataFast</a>, no ads.')}</p>
@@ -365,7 +370,7 @@ header.top .wrap { display:flex; align-items:center; gap:20px; min-height:70px; 
 .closing .cta { justify-content:center; }
 
 footer { border-top:1px solid var(--line); padding:56px 0 48px; font-size:16px; color:var(--muted); }
-footer .wrap { display:grid; grid-template-columns:1.8fr 1fr 1fr; gap:40px; }
+footer .wrap { display:grid; grid-template-columns:1.7fr 1fr 1fr 1fr; gap:40px; }
 footer h2 { font-size:16px; letter-spacing:0; font-weight:650; color:var(--ink); margin-bottom:10px; }
 footer nav a { display:block; width:fit-content; color:var(--muted); text-decoration:none; padding:5px 0; }
 footer nav a:hover { color:var(--ink); text-decoration:underline; }

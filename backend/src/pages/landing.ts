@@ -111,7 +111,7 @@ export function landingPage(): string {
   return sitePage({
     path: "/",
     title: ["Portal Home — un écran simple pour nos aînés", "Portal Home — a simple screen for our elders"],
-    description: "Transformez un Meta Portal en cadre photo familial, assistant vocal, visio et rappels pour une personne âgée. Gratuit et sans abonnement.",
+    description: "Transformez un Meta Portal en cadre photo familial, assistant vocal, visio et rappels pour une personne âgée. Gratuit et open source.",
     jsonLd: {
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -124,7 +124,7 @@ export function landingPage(): string {
     main: `
 <section class="hero"><div class="wrap">
   <div class="intro">
-    <p class="badge">${t("100 % gratuit · Sans abonnement · Sans pub", "100% free · No subscription · No ads")}</p>
+    <p class="badge">${t("100 % gratuit · Open source · Sans abonnement", "100% free · Open source · No subscription")}</p>
     <h1>${t("Le Portal oublié devient l’écran de la famille.", "The forgotten Portal becomes the family’s screen.")}</h1>
     <p class="lead">${t(
       "Portal Home transforme un Meta Portal en un écran très simple pour une personne âgée : vos photos, une voix qui répond, des rappels et des appels vidéo. Rien à apprendre.",

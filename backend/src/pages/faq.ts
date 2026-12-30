@@ -1,5 +1,5 @@
 /** FAQ ("/faq"): five categories, linkable questions (/faq#cout-claude) and FAQPage structured data (French, the default). */
-import { accordion, aria, btn, closing, pageHead, plainText, sitePage, t } from "./site";
+import { accordion, aria, btn, closing, GITHUB_URL, pageHead, plainText, sitePage, t } from "./site";
 
 export interface Faq {
   id: string;
@@ -246,8 +246,8 @@ ${pageHead(
       (c) => `<section id="${c.id}" aria-labelledby="h-${c.id}"><h2 id="h-${c.id}">${t(...c.title)}</h2>${c.items.map((f) => accordion(f.id, f.q, f.a)).join("")}</section>`,
     ).join("\n    ")}
     <p class="fine">${t(
-      'Une question sur les coûts ou vos données ? Consultez <a href="/gratuit">Pourquoi c’est gratuit</a> et <a href="/confidentialite">Confidentialité</a>.',
-      'Questions about costs or your data? Read <a href="/gratuit">Why it’s free</a> and <a href="/confidentialite">Privacy</a>.',
+      `Une question sur les coûts ou vos données ? Consultez <a href="/gratuit">Pourquoi c’est gratuit</a>, <a href="/confidentialite">Confidentialité</a> ou le code sur <a href="${GITHUB_URL}" rel="noopener">GitHub</a>.`,
+      `Questions about costs or your data? Read <a href="/gratuit">Why it’s free</a>, <a href="/confidentialite">Privacy</a> or the code on <a href="${GITHUB_URL}" rel="noopener">GitHub</a>.`,
     )}</p>
   </div>
 </div>
