@@ -18,7 +18,7 @@ export function installPage(): string {
   main { max-width:760px; margin:0 auto; padding:20px 16px 72px; }
   header.top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
   .brand { display:inline-flex; align-items:center; gap:10px; font-weight:800; color:var(--ink); text-decoration:none; }
-  .logo { width:32px; height:32px; border-radius:10px; background:linear-gradient(135deg,#F29B4B,#c9652a); display:grid; place-items:center; color:#1d140c; }
+  .logo { width:32px; height:32px; border-radius:9px; display:block; flex:none; }
   h1 { font-size:clamp(26px,5.5vw,36px); line-height:1.15; margin:0 0 6px; }
   p.sub { color:var(--muted); margin:0 0 20px; }
   section.card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:20px; margin-bottom:16px; }
@@ -68,7 +68,7 @@ export function installPage(): string {
 </style></head>
 <body><main>
 <header class="top">
-  <a class="brand" href="/"><span class="logo" aria-hidden="true">☀</span>Portal Home</a>
+  <a class="brand" href="/"><img class="logo" src="/logo.svg" alt="" width="32" height="32">Portal Home</a>
   <a href="/compte">Mon compte</a>
 </header>
 

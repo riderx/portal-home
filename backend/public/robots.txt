@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /call/
+Disallow: /r/
+Disallow: /p/
+Disallow: /c/
+Disallow: /dl/
+Disallow: /tts/
+Disallow: /portal
+Disallow: /tg

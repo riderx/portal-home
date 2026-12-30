@@ -9,6 +9,23 @@ export function landingPage(): string {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Portal Home — un écran simple pour nos aînés</title>
 <meta name="description" content="Transformez un Meta Portal en cadre photo familial, assistant vocal, visio et rappels pour une personne âgée.">
+<link rel="canonical" href="https://openportal.store/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Portal Home">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:url" content="https://openportal.store/">
+<meta property="og:title" content="Portal Home — un écran simple pour nos aînés">
+<meta property="og:description" content="Transformez un Meta Portal en cadre photo familial, assistant vocal, visio et rappels pour une personne âgée.">
+<meta property="og:image" content="https://openportal.store/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Portal Home — un écran simple pour nos aînés sur Meta Portal">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Portal Home — un écran simple pour nos aînés">
+<meta name="twitter:description" content="Transformez un Meta Portal en cadre photo familial, assistant vocal, visio et rappels pour une personne âgée.">
+<meta name="twitter:image" content="https://openportal.store/og-image.png">
+<meta name="twitter:image:alt" content="Portal Home — un écran simple pour nos aînés sur Meta Portal">
 <style>
   :root { color-scheme: dark; --bg:#16120F; --card:#211b16; --card2:#2a221c; --ink:#F3EEE6; --muted:#b5aa9b; --accent:#F29B4B; --accent-ink:#1d140c; --line:#3a3029; }
   * { box-sizing:border-box; }
@@ -18,7 +35,7 @@ export function landingPage(): string {
   .wrap { max-width:1040px; margin:0 auto; padding:0 20px; }
   header.top { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 0; }
   .brand { font-weight:800; font-size:20px; letter-spacing:.2px; color:var(--ink); text-decoration:none; display:flex; align-items:center; gap:10px; }
-  .logo { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,#F29B4B,#c9652a); display:grid; place-items:center; color:#1d140c; font-size:18px; }
+  .logo { width:34px; height:34px; border-radius:10px; display:block; flex:none; }
   .lang { display:flex; gap:4px; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:4px; }
   .lang button { font:inherit; font-size:15px; border:0; border-radius:999px; padding:8px 14px; min-height:40px; background:transparent; color:var(--muted); cursor:pointer; }
   .lang button[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); font-weight:700; }
@@ -83,7 +100,7 @@ export function landingPage(): string {
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="/"><span class="logo" aria-hidden="true">☀</span><span>Portal Home</span></a>
+    <a class="brand" href="/"><img class="logo" src="/logo.svg" alt="" width="34" height="34"><span>Portal Home</span></a>
     <div class="lang" role="group" aria-label="Langue / Language">
       <button type="button" data-lang="fr" aria-pressed="true">Français</button>
       <button type="button" data-lang="en" aria-pressed="false">English</button>

@@ -15,7 +15,7 @@ export function signupPage(): string {
   a { color:var(--accent); }
   main { max-width:600px; margin:0 auto; padding:20px 16px 64px; }
   .brand { display:inline-flex; align-items:center; gap:10px; font-weight:800; color:var(--ink); text-decoration:none; margin-bottom:18px; }
-  .logo { width:32px; height:32px; border-radius:10px; background:linear-gradient(135deg,#F29B4B,#c9652a); display:grid; place-items:center; color:#1d140c; }
+  .logo { width:32px; height:32px; border-radius:9px; display:block; flex:none; }
   h1 { font-size:clamp(28px,6vw,38px); line-height:1.15; margin:0 0 8px; }
   p.sub { color:var(--muted); margin:0 0 22px; }
   section.card, form.card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:22px; margin-bottom:16px; }
@@ -47,7 +47,7 @@ export function signupPage(): string {
   [hidden] { display:none !important; }
 </style></head>
 <body><main>
-<a class="brand" href="/"><span class="logo" aria-hidden="true">☀</span>Portal Home</a>
+<a class="brand" href="/"><img class="logo" src="/logo.svg" alt="" width="32" height="32">Portal Home</a>
 
 <div id="formView">
   <h1>Créer mon Portal</h1>

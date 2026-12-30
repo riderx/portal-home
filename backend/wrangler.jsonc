@@ -8,6 +8,7 @@
   "workers_dev": true,
   // Public domain (registered 2026-11-22). workers.dev stays on as a fallback for devices already provisioned.
   "routes": [{ "pattern": "openportal.store", "custom_domain": true }],
+  "assets": { "directory": "./public" },
   "triggers": { "crons": ["*/30 * * * *"] },
   "ai": { "binding": "AI" },
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "portal-hub-photos" }],

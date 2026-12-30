@@ -15,11 +15,31 @@ export const corsHeaders = {
 export const html = (body: string, headers: HeadersInit = {}) =>
   new Response(body, { headers: { "content-type": "text/html; charset=utf-8", ...headers } });
 
-const DATAFAST_SCRIPT =
-  '<script defer data-website-id="dfid_Wfdftgrb5FVRQfGrkcMVq" data-domain="openportal.store" src="https://datafa.st/js/script.js"></script>';
+const HEAD_ASSETS = [
+  '<meta name="theme-color" content="#16120F">',
+  '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+  '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
+  '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">',
+  '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">',
+  '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
+  '<link rel="manifest" href="/site.webmanifest">',
+  '<script defer data-website-id="dfid_Wfdftgrb5FVRQfGrkcMVq" data-domain="openportal.store" src="https://datafa.st/js/script.js"></script>',
+].join("\n");
 
-export const publicHtml = (body: string, headers: HeadersInit = {}) =>
-  html(body.replace("</head>", `${DATAFAST_SCRIPT}</head>`), headers);
+const DEFAULT_SOCIAL_META = [
+  '<meta property="og:type" content="website">',
+  '<meta property="og:site_name" content="Portal Home">',
+  '<meta property="og:image" content="https://openportal.store/og-image.png">',
+  '<meta property="og:image:width" content="1200">',
+  '<meta property="og:image:height" content="630">',
+  '<meta name="twitter:card" content="summary_large_image">',
+  '<meta name="twitter:image" content="https://openportal.store/og-image.png">',
+].join("\n");
+
+export const publicHtml = (body: string, headers: HeadersInit = {}) => {
+  const extra = body.includes('property="og:image"') ? HEAD_ASSETS : `${DEFAULT_SOCIAL_META}\n${HEAD_ASSETS}`;
+  return html(body.replace("</head>", `\n${extra}\n</head>`), headers);
+};
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
