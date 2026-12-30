@@ -9,3 +9,5 @@ Disallow: /dl/
 Disallow: /tts/
 Disallow: /portal
 Disallow: /tg
+
+Sitemap: https://openportal.store/sitemap.xml

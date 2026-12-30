@@ -13,6 +13,10 @@ import { addReminder, deleteReminder, listReminders, pruneOnceReminders } from "
 import { botUsername, familyInvite, handleTelegram, sendTelegram, setupBot } from "./telegram";
 import { allHomeIds, deviceTokenFor, envForHomeId, HomeStore, resolveEnv, setAnthropicKey, signup } from "./homes";
 import { landingPage } from "./pages/landing";
+import { howItWorksPage } from "./pages/howItWorks";
+import { whyFreePage } from "./pages/whyFree";
+import { faqPage } from "./pages/faq";
+import { privacyPage } from "./pages/privacy";
 import { signupPage } from "./pages/signup";
 import { accountPage } from "./pages/account";
 import { installPage } from "./pages/install";
@@ -89,6 +93,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
 
   // ---- public pages ----
   if (m === "GET" && path === "/") return publicHtml(landingPage());
+  if (m === "GET" && path === "/comment-ca-marche") return publicHtml(howItWorksPage());
+  if (m === "GET" && path === "/gratuit") return publicHtml(whyFreePage());
+  if (m === "GET" && path === "/pourquoi-gratuit") return Response.redirect(`${origin}/gratuit`, 301);
+  if (m === "GET" && path === "/faq") return publicHtml(faqPage());
+  if (m === "GET" && path === "/confidentialite") return publicHtml(privacyPage());
   if (m === "GET" && path === "/inscription") return publicHtml(signupPage());
   if (m === "GET" && path === "/compte") return publicHtml(accountPage());
   if (m === "GET" && path === "/installer") return publicHtml(installPage());
