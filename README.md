@@ -100,7 +100,7 @@ adb uninstall app.portalhome.updater
 ### Privacy
 - Your photos, messages, memories and reminders are stored in your own isolated space; other families can't see them.
 - Voice: the wake word and speech recognition run **on the Portal**. Only the recognized text of a request is sent to Claude, with your own API key.
-- No ads, no tracking.
+- No ads; website visits use privacy-friendly analytics (DataFast).
 
 ### Good to know
 - Meta system updates are blocked by a Cloudflare Zero Trust filtered DNS (Android "Private DNS"): the "Block Meta OTA" policy blocks `facebook-hardware.com facebook.com facebook.net fbcdn.net fbsbx.com fb.com meta.com oculus.com` (on since 2026-12-01; Meta's update check is `graph.facebook-hardware.com`). Portal Home still warns on Telegram if the system fingerprint changes. Use the **Zero Trust DNS** GitHub workflow with `status`, `domains`, `hourly` (lookups per hour) or `block` (to change the list). If that DNS ever cuts the Portal off for 10 minutes, the updater app puts the normal DNS back by itself.

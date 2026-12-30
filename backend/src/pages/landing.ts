@@ -1,6 +1,6 @@
 /**
  * Public landing page ("/") for Portal Home — French first, with an English toggle.
- * Self-contained: inline CSS/JS, no external resources, no tracking.
+ * Self-contained: inline CSS/JS (DataFast analytics script injected by the hub).
  * Written with String.raw so backslashes stay verbatim; the inline script contains no backticks or "${".
  */
 export function landingPage(): string {
@@ -187,7 +187,7 @@ export function landingPage(): string {
 
   <footer>
     <p><span class="fr">Portal Home est un projet indépendant, non affilié à Meta. « Portal » est une marque de Meta Platforms.</span><span class="en">Portal Home is an independent project, not affiliated with Meta. “Portal” is a trademark of Meta Platforms.</span></p>
-    <p><span class="fr">Aucun pistage, aucune publicité.</span><span class="en">No tracking, no ads.</span></p>
+    <p><span class="fr">Mesure d'audience respectueuse via <a href="https://datafa.st/" rel="noopener">DataFast</a>, aucune publicité.</span><span class="en">Privacy-friendly analytics via <a href="https://datafa.st/" rel="noopener">DataFast</a>, no ads.</span></p>
   </footer>
 </div>
 <script>

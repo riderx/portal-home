@@ -15,6 +15,12 @@ export const corsHeaders = {
 export const html = (body: string, headers: HeadersInit = {}) =>
   new Response(body, { headers: { "content-type": "text/html; charset=utf-8", ...headers } });
 
+const DATAFAST_SCRIPT =
+  '<script defer data-website-id="dfid_Wfdftgrb5FVRQfGrkcMVq" data-domain="openportal.store" src="https://datafa.st/js/script.js"></script>';
+
+export const publicHtml = (body: string, headers: HeadersInit = {}) =>
+  html(body.replace("</head>", `${DATAFAST_SCRIPT}</head>`), headers);
+
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
     super(message);

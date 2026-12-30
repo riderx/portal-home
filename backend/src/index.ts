@@ -18,7 +18,7 @@ import { accountPage } from "./pages/account";
 import { installPage } from "./pages/install";
 import { adminCommand, adminQueue, adminStatus, agentPoll, agentResult, requireAdmin } from "./agent";
 import { portalPage } from "./pages/portal";
-import { corsHeaders, html, HttpError, json, newId, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
+import { corsHeaders, html, HttpError, json, newId, publicHtml, requireDevice, requireFamily, signedUrl, verifySigned } from "./util";
 
 export { CallRoom, HomeStore };
 
@@ -88,11 +88,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, base: Env): 
   if (m === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   // ---- public pages ----
-  if (m === "GET" && path === "/") return html(landingPage());
-  if (m === "GET" && path === "/inscription") return html(signupPage());
-  if (m === "GET" && path === "/compte") return html(accountPage());
-  if (m === "GET" && path === "/installer") return html(installPage());
-  if (m === "GET" && path === "/famille") return html(familyPage(settings(env).grandpaName));
+  if (m === "GET" && path === "/") return publicHtml(landingPage());
+  if (m === "GET" && path === "/inscription") return publicHtml(signupPage());
+  if (m === "GET" && path === "/compte") return publicHtml(accountPage());
+  if (m === "GET" && path === "/installer") return publicHtml(installPage());
+  if (m === "GET" && path === "/famille") return publicHtml(familyPage(settings(env).grandpaName));
   if (m === "POST" && path === "/api/signup") return json(await signup(base, (await req.json()) as Record<string, string>));
   // Public install files (APKs) for the /installer page.
   if (m === "GET" && (p = path.match(/^\/dl\/public\/([\w.-]+\.apk)$/))) {
